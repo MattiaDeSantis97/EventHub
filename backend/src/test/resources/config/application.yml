@@ -3,7 +3,17 @@
 # port (connection refused at once, so auto-geocoding of venues just degrades). ExternalApisFlowTest starts a
 # fake server and points the URLs to it with @DynamicPropertySource.
 # Hibernate counts the SQL statements: GraphQlFlowTest uses it to prove there is no N+1.
+#
+# Database: the "jdbc:tc:" URL is the Testcontainers JDBC driver. On the first connection it starts a
+# throwaway postgres:16 container (needs Docker running) and connects to it; Flyway then builds the schema
+# from V1. Every test context uses the same URL, so they all share ONE container for the whole run.
+# TC_DAEMON=true keeps it alive between contexts; Testcontainers removes it when the JVM exits.
+# The dev database from docker-compose is never touched, and DB_URL/DB_USER/DB_PASSWORD are ignored here.
 spring:
+  datasource:
+    url: jdbc:tc:postgresql:16:///eventhub?TC_DAEMON=true
+    username: test
+    password: test
   jpa:
     properties:
       hibernate.generate_statistics: true
