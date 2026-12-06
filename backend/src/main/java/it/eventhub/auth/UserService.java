@@ -122,7 +122,7 @@ public class UserService {
         u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
     }
 
-    User getByEmail(String email) {
+    public User getByEmail(String email) {
         return users.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }

@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -32,6 +33,11 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**", "/actuator/health", "/error").permitAll()
+                        // Rules are checked in order: "mine" must stay private, so it comes before "/api/events/*".
+                        .requestMatchers(HttpMethod.GET, "/api/events/mine").authenticated()
+                        // Public catalog. DRAFT/CANCELLED events are hidden in EventService, not here.
+                        .requestMatchers(HttpMethod.GET, "/api/categories", "/api/venues", "/api/venues/*",
+                                "/api/events", "/api/events/*").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) ->

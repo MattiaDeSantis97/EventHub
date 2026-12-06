@@ -4,9 +4,12 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "events")
@@ -56,4 +59,11 @@ public abstract class Event {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    // Read side of TicketType.event (no column here). @BatchSize: on a list page Hibernate loads the
+    // ticket types of up to 50 events with one "WHERE event_id IN (...)" query instead of one query per event.
+    @OneToMany(mappedBy = "event", cascade = CascadeType.REMOVE)
+    @BatchSize(size = 50)
+    @OrderBy("id")
+    private List<TicketType> ticketTypes = new ArrayList<>();
 }
