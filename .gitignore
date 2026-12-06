@@ -1,0 +1,21 @@
+# build
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# env / secrets
+.env
+
+# runtime
+uploads/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+
+# frontend
+node_modules/

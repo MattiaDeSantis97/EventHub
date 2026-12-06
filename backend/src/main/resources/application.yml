@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: eventhub
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/eventhub}
+    username: ${DB_USER:eventhub}
+    password: ${DB_PASSWORD:eventhub}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-bytes-long}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  upload-dir: ${UPLOAD_DIR:./uploads}

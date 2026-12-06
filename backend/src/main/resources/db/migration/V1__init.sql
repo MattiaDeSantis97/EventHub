@@ -1,0 +1,1 @@
+-- V1: initial schema placeholder. Real tables come in the domain phase.
