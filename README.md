@@ -15,6 +15,18 @@ Health check: `curl localhost:8080/actuator/health`
 
 The app reads env vars; defaults in `application.yml` match the dev `.env`. For custom values export them first: `set -a; source ../.env; set +a`.
 
+## Postman
+
+All endpoints (REST, GraphQL, external-API endpoints) are in [`postman/`](postman/): collection `postman/EventHub.postman_collection.json`, environment `postman/EventHub.postman_environment.json`. Set `adminEmail`/`adminPassword` to the `ADMIN_EMAIL`/`ADMIN_PASSWORD` values in your `.env`, then run the folders in order (00 Setup first). Command line:
+
+```bash
+cd postman && set -a && source ../.env && set +a
+npx newman run EventHub.postman_collection.json -e EventHub.postman_environment.json \
+  --env-var adminEmail="$ADMIN_EMAIL" --env-var adminPassword="$ADMIN_PASSWORD"
+```
+
+Details (run order, variables, review happy path): [`postman/README.md`](postman/README.md).
+
 ## Environment variables
 
 | Variable | Description | Dev default |
