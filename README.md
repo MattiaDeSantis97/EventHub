@@ -2,18 +2,48 @@
 
 Event and ticket platform. Backend: Spring Boot 3 + PostgreSQL (`backend/`). Frontend: coming later (`frontend/`).
 
-## Run (dev)
+## Running
+
+Prerequisites: Docker Desktop (running), Java 21 (only for modes 1 and 3; mode 2 builds inside Docker). First time: `cp .env.example .env` and set at least `DB_PASSWORD` and `JWT_SECRET` (`openssl rand -base64 48`).
+
+### Mode 1: app from the IDE / Maven, database in Docker (daily development)
 
 ```bash
-cp .env.example .env        # then edit values
-docker compose up -d        # PostgreSQL 16 on localhost:5432
+docker compose up -d        # only PostgreSQL 16 on localhost:5432 (the app service has a profile, so it is not started)
 cd backend
-./mvnw spring-boot:run
+set -a; source ../.env; set +a
+./mvnw spring-boot:run      # or run EventhubApplication from the IDE with the same env vars
 ```
 
-Health check: `curl localhost:8080/actuator/health`
+Health check: `curl localhost:8080/actuator/health`. Defaults in `application.yml` match the dev `.env` except `JWT_SECRET`, which has no default.
 
-The app reads env vars; defaults in `application.yml` match the dev `.env`. For custom values export them first: `set -a; source ../.env; set +a`.
+### Mode 2: everything in Docker (database + app)
+
+```bash
+docker compose --profile full up -d --build   # builds backend/Dockerfile, starts db, then app when db is healthy
+docker compose --profile full ps              # app becomes "healthy" after ~20-40 s
+curl localhost:8080/actuator/health
+docker compose --profile full down            # stops both (data volumes are kept; add -v to delete them)
+```
+
+Compose reads `.env` and passes the values to the app, but overrides `DB_URL` to `jdbc:postgresql://db:5432/eventhub` (inside the compose network the database host is the service name `db`) and `UPLOAD_DIR` to `/app/uploads` (named volume `uploads`). The image runs as a non-root user and has a healthcheck on `/actuator/health`. The image build does not run the tests (they need Docker); run them with mode 3.
+
+### Mode 3: tests (Testcontainers)
+
+```bash
+cd backend
+./mvnw verify
+```
+
+Tests do not use the dev database: they start their own throwaway `postgres:16` container (one for the whole run, through the `jdbc:tc:` URL in `src/test/resources/config/application.yml`), Flyway builds the schema from V1, and the container is removed at the end. Docker must be running; the compose `db` can be up or down. `MigrationsTest` checks that all migrations apply on a clean database.
+
+### Troubleshooting
+
+- **Docker not running**: `docker compose` says it cannot connect to the daemon; tests fail with `Could not find a valid Docker environment`. Start Docker Desktop and wait until it is ready.
+- **Port 5432 busy** (a local PostgreSQL): `lsof -i :5432`, stop that server, or change the left side of `"5432:5432"` in `docker-compose.yml` and `DB_URL` accordingly. Tests are not affected (the test container uses a random port).
+- **Port 8080 busy** (mode 1 app still running while starting mode 2, or the opposite): `lsof -i :8080` and stop the other one.
+- **Testcontainers socket on macOS**: recent Testcontainers versions find Docker Desktop's socket (`~/.docker/run/docker.sock`) by themselves. If yours does not, either enable "Allow the default Docker socket to be used" in Docker Desktop (Settings > Advanced) or create `~/.testcontainers.properties` (user-specific, not in the repo) with `docker.host=unix:///Users/<you>/.docker/run/docker.sock`.
+- **`set JWT_SECRET in .env`**: compose refuses to start without `JWT_SECRET` in `.env`, on purpose. Compose checks the whole file, so this applies to `docker compose up -d` (db only) too.
 
 ## Postman
 
@@ -41,6 +71,8 @@ Details (run order, variables, review happy path): [`postman/README.md`](postman
 | `UPLOAD_DIR` | Upload directory (profile images go in `profile-images/` inside it; relative paths are resolved from the folder where the app starts, e.g. `backend/`). Not versioned (`uploads/` is in `.gitignore`) | `./uploads` |
 | `GRAPHIQL_ENABLED` | GraphiQL page at `/graphiql` (set `false` in production) | `true` |
 | `GRAPHQL_INTROSPECTION` | GraphQL schema introspection, needed by GraphiQL (set `false` in production) | `true` |
+
+All variables are read from `.env` in both run modes. In mode 2 compose overrides `DB_URL` (host `db`) and `UPLOAD_DIR` (`/app/uploads`). `DB_USER`/`DB_PASSWORD` are also used by the `db` container to create the database user. Tests ignore all of these: they use their own container and the test values in `src/test/resources/config/application.yml`.
 
 ## Features
 
