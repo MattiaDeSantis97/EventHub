@@ -2,7 +2,7 @@
 
 EventHub is the backend of an event and ticketing platform, written in Spring Boot with a PostgreSQL database. Users browse published events (concerts and conferences), buy tickets and review the events they attended. Organizers create venues and events, define ticket types and look at their sales. Admins manage users, roles and categories and can see platform-wide statistics. The project exposes a REST API (the main one) plus a small GraphQL API, and it calls three free public APIs for geocoding, weather and currency conversion.
 
-There is no frontend: everything is tested with the automated test suite and the Postman collection in `postman/`.
+The backend is the graded part. A small demo front end lives in `frontend/` (see "Frontend (demo)" below); everything is also covered by the automated test suite and the Postman collection in `postman/`.
 
 ## Tech stack
 
@@ -495,6 +495,24 @@ With curl:
 curl -s localhost:8080/graphql -H 'Content-Type: application/json' \
   -d '{"query":"{ categoryStats { name publishedEvents averageBasePrice } }"}'
 ```
+
+## Frontend (demo)
+
+`frontend/` holds a small Next.js + TypeScript + Tailwind client. It exists only to show the backend features in a browser during the demo (roles, search filters and sorting, weather, currency conversion, orders, reviews, statistics, profile image, GraphQL). The backend works without it, and the graded part of the project is the backend.
+
+How to run, with the backend already up on port 8080 (database running and `.env` loaded with `JWT_SECRET` etc., see [Quick start](#quick-start)):
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:3000
+```
+
+The browser only talks to `localhost:3000`. `frontend/next.config.ts` rewrites `/api/*` and `/graphql` to the backend (`BACKEND_URL`, default `http://localhost:8080`), so no CORS configuration is needed. The JWT is kept in `localStorage` and sent as a Bearer header by `frontend/lib/api.ts`.
+
+Pages: `/` (search and trending), `/events/[id]` (detail, weather, tickets, reviews), `/login`, `/register`, `/tickets` (my orders, cancel), `/profile` (details, password, image), `/organizer` (events, ticket types, venues, sales charts; ORGANIZER or ADMIN), `/admin` (users and roles, platform stats; ADMIN), `/graphql-demo` (three prepared GraphQL queries with the raw response).
+
+Other commands: `npm run build`, `npm start`, `npm run lint`.
 
 ## Testing
 
