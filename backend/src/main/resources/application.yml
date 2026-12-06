@@ -15,6 +15,15 @@ spring:
       hibernate.default_batch_fetch_size: 50
   flyway:
     enabled: true
+  graphql:
+    # Schema in classpath:graphql/*.graphqls (default location). Endpoint POST /graphql (default path).
+    graphiql:
+      # Browser page to try queries at /graphiql. Turn off in production: GRAPHIQL_ENABLED=false.
+      enabled: ${GRAPHIQL_ENABLED:true}
+    schema:
+      introspection:
+        # Lets GraphiQL read the schema. Turn off in production: GRAPHQL_INTROSPECTION=false.
+        enabled: ${GRAPHQL_INTROSPECTION:true}
   servlet:
     multipart:
       # Profile images: max 2MB per file. The request limit is a bit higher for the multipart overhead.

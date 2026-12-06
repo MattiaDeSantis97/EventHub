@@ -40,6 +40,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/venues", "/api/venues/*",
                                 "/api/events", "/api/events/*", "/api/events/*/reviews", "/api/events/*/weather",
                                 "/api/stats/**").permitAll()
+                        // GraphQL: open at HTTP level (the JWT filter still authenticates a valid token);
+                        // each protected field has its own @PreAuthorize in GraphQlController.
+                        // /graphiql is only a static page that sends requests to /graphql.
+                        .requestMatchers(HttpMethod.POST, "/graphql").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/graphiql", "/graphiql/**").permitAll()
                         // Statistics by role. /api/events/*/stats needs a token (default rule below) and the
                         // owner-or-ADMIN check in StatsService.
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

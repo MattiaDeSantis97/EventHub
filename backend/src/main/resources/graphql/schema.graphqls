@@ -1,0 +1,200 @@
+# EventHub GraphQL schema. Endpoint: POST /graphql. Resolvers: it.eventhub.graphql.GraphQlController.
+# Dates are ISO-8601 instants as String (e.g. "2027-01-31T20:00:00Z"); money is Float.
+
+type Query {
+    "Public. PUBLISHED events only (same search as GET /api/events). size is capped at 50."
+    events(filter: EventFilter, page: Int = 0, size: Int = 10,
+           sortBy: EventSort = START_AT, direction: SortDirection = ASC): EventPage!
+    "Public if PUBLISHED; DRAFT/CANCELLED only for owner or ADMIN (otherwise null + NOT_FOUND error)."
+    event(id: ID!): Event
+    "Public. Same numbers as GET /api/stats/categories."
+    categoryStats: [CategoryStat!]!
+    "Logged-in user: only the caller's own orders."
+    myOrders(page: Int = 0, size: Int = 10): OrderPage!
+    "ORGANIZER or ADMIN: the caller's own sales."
+    organizerStats: OrganizerStats
+}
+
+type Mutation {
+    "Logged-in user. Same rules as POST /api/events/{id}/reviews: had a PAID ticket, event ended, once only."
+    createReview(eventId: ID!, rating: Int!, comment: String): Review!
+}
+
+input EventFilter {
+    q: String
+    city: String
+    categoryId: ID
+    type: EventType
+    minPrice: Float
+    maxPrice: Float
+    onlyAvailable: Boolean
+}
+
+enum EventSort { START_AT, BASE_PRICE, TITLE }
+enum SortDirection { ASC, DESC }
+enum EventType { CONCERT, CONFERENCE }
+enum EventStatus { DRAFT, PUBLISHED, CANCELLED }
+enum OrderStatus { PENDING, PAID, CANCELLED }
+
+"Common fields of every event. Concert and Conference add their own (JOINED inheritance in the DB)."
+interface Event {
+    id: ID!
+    type: EventType!
+    title: String!
+    description: String
+    startAt: String!
+    endAt: String!
+    status: EventStatus!
+    basePrice: Float!
+    currency: String!
+    venue: Venue!
+    category: Category!
+    organizer: UserSummary!
+    ticketTypes: [TicketType!]!
+    reviews: [Review!]!
+    averageRating: Float
+    reviewCount: Int!
+}
+
+type Concert implements Event {
+    id: ID!
+    type: EventType!
+    title: String!
+    description: String
+    startAt: String!
+    endAt: String!
+    status: EventStatus!
+    basePrice: Float!
+    currency: String!
+    venue: Venue!
+    category: Category!
+    organizer: UserSummary!
+    ticketTypes: [TicketType!]!
+    reviews: [Review!]!
+    averageRating: Float
+    reviewCount: Int!
+    artist: String!
+    genre: String
+}
+
+type Conference implements Event {
+    id: ID!
+    type: EventType!
+    title: String!
+    description: String
+    startAt: String!
+    endAt: String!
+    status: EventStatus!
+    basePrice: Float!
+    currency: String!
+    venue: Venue!
+    category: Category!
+    organizer: UserSummary!
+    ticketTypes: [TicketType!]!
+    reviews: [Review!]!
+    averageRating: Float
+    reviewCount: Int!
+    speakers: String
+    agenda: String
+}
+
+type Venue {
+    id: ID!
+    name: String!
+    address: String!
+    city: String!
+    country: String!
+    capacity: Int
+    latitude: Float
+    longitude: Float
+}
+
+type Category {
+    id: ID!
+    name: String!
+    description: String
+}
+
+"Public view of a user: never email or password."
+type UserSummary {
+    id: ID!
+    firstName: String!
+    lastName: String!
+}
+
+type TicketType {
+    id: ID!
+    name: String!
+    price: Float!
+    quantityTotal: Int!
+    quantitySold: Int!
+}
+
+"reviewer is only first name + initial, e.g. \"Mario R.\" (same privacy rule as REST)."
+type Review {
+    id: ID!
+    rating: Int!
+    comment: String
+    createdAt: String!
+    reviewer: String!
+}
+
+type Order {
+    id: ID!
+    status: OrderStatus!
+    total: Float!
+    currency: String!
+    createdAt: String!
+    buyerName: String!
+    tickets: [Ticket!]!
+}
+
+type Ticket {
+    id: ID!
+    code: String!
+    holderName: String!
+    price: Float!
+    ticketTypeName: String!
+    eventId: ID!
+    eventTitle: String!
+    eventStartAt: String!
+}
+
+type CategoryStat {
+    categoryId: ID!
+    name: String!
+    publishedEvents: Int!
+    averageBasePrice: Float!
+}
+
+type OrganizerStats {
+    organizerId: ID!
+    eventsCount: Int!
+    ticketsSold: Int!
+    revenue: Float!
+    events: [EventRevenue!]!
+}
+
+type EventRevenue {
+    eventId: ID!
+    title: String!
+    status: EventStatus!
+    ticketsSold: Int!
+    revenue: Float!
+}
+
+type EventPage {
+    content: [Event!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+}
+
+type OrderPage {
+    content: [Order!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+}
