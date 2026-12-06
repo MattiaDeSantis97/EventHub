@@ -3424,6 +3424,79 @@
           ]
         },
         {
+          "name": "Create ticket type on the event to cancel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/events/{{cancelEventId}}/ticket-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events",
+                "{{cancelEventId}}",
+                "ticket-types"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{organizerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Owner or ADMIN. Creates a ticket type on the event that is cancelled in the next request, while it is still PUBLISHED (after the cancel this would be 409). Stores `cancelledTypeId`, used by \"409 - order for a cancelled event\". Expected 201.\n\nToken: ORGANIZER.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Free entry\",\n  \"price\": 0,\n  \"quantityTotal\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": 916,\n  \"name\": \"Free entry\",\n  \"price\": 0,\n  \"quantityTotal\": 10,\n  \"quantitySold\": 0,\n  \"convertedPrice\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set(\"cancelledTypeId\", j.id);",
+                  "pm.test(\"quantitySold 0\", function () { pm.expect(j.quantitySold).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Cancel event",
           "request": {
             "method": "POST",
@@ -4238,6 +4311,62 @@
           ]
         },
         {
+          "name": "List events with size=1000 is capped",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/events?size=1000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "1000"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "REST lists accept at most 50 per page (`spring.data.web.pageable.max-page-size`): a bigger `size` is clamped, no error. Without `size` the default is 20. Expected 200 with `page.size` 50.\n\nToken: public (no token)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"content\": [ \"...\" ],\n  \"page\": {\n    \"size\": 50,\n    \"number\": 0,\n    \"totalElements\": 3,\n    \"totalPages\": 1\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"page.size clamped to 50\", function () { pm.expect(j.page.size).to.eql(50); });",
+                  "pm.test(\"At most 50 items\", function () { pm.expect(j.content.length).to.be.at.most(50); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "List events - all filters combined",
           "request": {
             "method": "GET",
@@ -4886,7 +5015,7 @@
           ]
         },
         {
-          "name": "Create type on the cancelled event",
+          "name": "Create type on the cancelled event (409)",
           "request": {
             "method": "POST",
             "header": [
@@ -4917,10 +5046,10 @@
                 }
               ]
             },
-            "description": "Owner or ADMIN. Body `{name, price >= 0, quantityTotal >= 1}`. 409 if the name exists in the event. Expected 201.\n\nToken: ORGANIZER.",
+            "description": "The event is CANCELLED: no new ticket types (also no price/quantity changes; delete is still allowed). Expected 409 `Cannot add ticket types to a cancelled event`.\n\nToken: ORGANIZER.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Free entry\",\n  \"price\": 0,\n  \"quantityTotal\": 10\n}",
+              "raw": "{\n  \"name\": \"Late entry\",\n  \"price\": 0,\n  \"quantityTotal\": 10\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4930,9 +5059,9 @@
           },
           "response": [
             {
-              "name": "201 Created",
-              "status": "Created",
-              "code": 201,
+              "name": "409 Conflict",
+              "status": "Conflict",
+              "code": 409,
               "_postman_previewlanguage": "json",
               "header": [
                 {
@@ -4940,7 +5069,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"id\": 916,\n  \"name\": \"Free entry\",\n  \"price\": 0,\n  \"quantityTotal\": 10,\n  \"quantitySold\": 0,\n  \"convertedPrice\": null\n}"
+              "body": "{\n  \"timestamp\": \"2026-12-06T21:38:20.112345Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"message\": \"Cannot add ticket types to a cancelled event\",\n  \"path\": \"/api/events/1231/ticket-types\"\n}"
             }
           ],
           "event": [
@@ -4949,10 +5078,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Status 409\", function () { pm.response.to.have.status(409); });",
                   "const j = pm.response.json();",
-                  "pm.collectionVariables.set(\"cancelledTypeId\", j.id);",
-                  "pm.test(\"quantitySold 0\", function () { pm.expect(j.quantitySold).to.eql(0); });"
+                  "pm.test(\"Message mentions cancelled event\", function () { pm.expect(j.message).to.eql(\"Cannot add ticket types to a cancelled event\"); });"
                 ]
               }
             }

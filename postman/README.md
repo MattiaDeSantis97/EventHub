@@ -1,6 +1,6 @@
 # EventHub - Postman collection
 
-Every implemented endpoint is in `EventHub.postman_collection.json` (Postman v2.1): REST, GraphQL and the endpoints that call external APIs (Nominatim, Open-Meteo, Frankfurter). 164 requests, each with a description (what it does, role, expected status), test scripts (`pm.test`) and, for most, a saved example response.
+Every implemented endpoint is in `EventHub.postman_collection.json` (Postman v2.1): REST, GraphQL and the endpoints that call external APIs (Nominatim, Open-Meteo, Frankfurter). 166 requests, each with a description (what it does, role, expected status), test scripts (`pm.test`) and, for most, a saved example response.
 
 | File | What |
 |---|---|
@@ -27,8 +27,8 @@ Run the folders top to bottom (Collection Runner: right click on the collection 
 | 03 Admin users | User list, set roles, admin cannot remove own ADMIN (409) |
 | 04 Categories | List, create, update, delete |
 | 05 Venues | List, create with coordinates, create without (geocoded by Nominatim), geocode retry, get, update, delete |
-| 06 Events | Create concert / conference, mine, detail (DRAFT visibility), update, publish, cancel, delete, list with every filter and sort, `currency` |
-| 07 Ticket types | Create, update, delete, `onlyAvailable` before/after |
+| 06 Events | Create concert / conference, mine, detail (DRAFT visibility), update, publish, ticket type on the event to cancel (while PUBLISHED), cancel, delete, list with every filter and sort, page size capped at 50, `currency` |
+| 07 Ticket types | Create, 409 on the cancelled event, update, delete, `onlyAvailable` before/after |
 | 08 Orders & tickets | Create order, get (buyer, admin), mine, my tickets, cancel, orders and sales of an event |
 | 09 Reviews | List, 409 before the end, 403 without ticket, happy path (see Known limits), update, delete |
 | 10 Stats | Event stats, organizer stats (own and admin `organizerId`), top organizers, sales by month, categories, trending, recommendations |
