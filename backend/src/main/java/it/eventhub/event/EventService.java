@@ -6,20 +6,24 @@ import it.eventhub.domain.Concert;
 import it.eventhub.domain.Conference;
 import it.eventhub.domain.Event;
 import it.eventhub.domain.EventRepository;
+import it.eventhub.domain.Order;
 import it.eventhub.domain.ReviewRepository;
 import it.eventhub.domain.ReviewRepository.RatingStats;
 import it.eventhub.domain.TicketType;
 import it.eventhub.domain.TicketTypeRepository;
 import it.eventhub.event.EventDtos.EventDto;
 import it.eventhub.event.EventDtos.EventRequest;
+import it.eventhub.event.EventDtos.EventSearch;
 import it.eventhub.event.EventDtos.EventType;
 import it.eventhub.event.EventDtos.TicketTypeDto;
 import it.eventhub.event.EventDtos.TicketTypeRequest;
 import it.eventhub.venue.VenueService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -27,14 +31,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class EventService {
+
+    static final Set<String> SORTABLE = Set.of("startAt", "basePrice", "title", "createdAt");
+    static final int RECOMMENDATIONS = 10;
 
     private final EventRepository events;
     private final TicketTypeRepository ticketTypes;
@@ -45,14 +54,26 @@ public class EventService {
 
     // ---------- read ----------
 
+    /** Public search: filters in EventSpecs (always PUBLISHED), sort checked against SORTABLE. */
     @Transactional(readOnly = true)
-    public Page<EventDto> listPublished(Pageable pageable) {
-        return withRatings(events.findByStatus(Event.Status.PUBLISHED, pageable));
+    public Page<EventDto> search(EventSearch search, Pageable pageable) {
+        requireSortable(pageable);
+        return withRatings(events.findAll(EventSpecs.publicSearch(search), pageable));
     }
 
     @Transactional(readOnly = true)
     public Page<EventDto> listMine(String email, Pageable pageable) {
+        requireSortable(pageable);
         return withRatings(events.findByOrganizerEmail(email, pageable));
+    }
+
+    /** Up to 10 upcoming events in the categories the user already bought, without the events already bought. */
+    @Transactional(readOnly = true)
+    public List<EventDto> recommendations(String email) {
+        List<Event> list = events.recommendedFor(email, Event.Status.PUBLISHED, Order.Status.PAID, Instant.now(),
+                Limit.of(RECOMMENDATIONS));
+        Map<Long, RatingStats> stats = ratings(list);
+        return list.stream().map(e -> EventDto.from((Event) Hibernate.unproxy(e), stats.get(e.getId()))).toList();
     }
 
     /** PUBLISHED: everyone. DRAFT/CANCELLED: only owner or ADMIN, others get 404 (they must not know it exists). */
@@ -170,12 +191,29 @@ public class EventService {
 
     // ---------- helpers ----------
 
+    /**
+     * Whitelist of sortable properties. The client chooses only among these names: anything else is 400,
+     * so a request can never sort on (or probe) other fields like organizer.passwordHash.
+     */
+    private static void requireSortable(Pageable pageable) {
+        for (Sort.Order o : pageable.getSort()) {
+            if (!SORTABLE.contains(o.getProperty())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Cannot sort by '" + o.getProperty() + "'. Allowed: " + SORTABLE);
+            }
+        }
+    }
+
     /** Ratings of a whole page with ONE grouped query (not one query per event). */
     private Page<EventDto> withRatings(Page<Event> page) {
-        List<Long> ids = page.getContent().stream().map(Event::getId).toList();
-        Map<Long, RatingStats> stats = ids.isEmpty() ? Map.of() : reviews.ratingStats(ids).stream()
-                .collect(Collectors.toMap(RatingStats::getEventId, Function.identity()));
+        Map<Long, RatingStats> stats = ratings(page.getContent());
         return page.map(e -> EventDto.from(e, stats.get(e.getId())));
+    }
+
+    private Map<Long, RatingStats> ratings(List<Event> list) {
+        List<Long> ids = list.stream().map(Event::getId).toList();
+        return ids.isEmpty() ? Map.of() : reviews.ratingStats(ids).stream()
+                .collect(Collectors.toMap(RatingStats::getEventId, Function.identity()));
     }
 
     private EventDto withRatings(Event e) {

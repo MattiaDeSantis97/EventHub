@@ -2,6 +2,7 @@ package it.eventhub.event;
 
 import it.eventhub.event.EventDtos.EventDto;
 import it.eventhub.event.EventDtos.EventRequest;
+import it.eventhub.event.EventDtos.EventSearch;
 import it.eventhub.event.EventDtos.TicketTypeDto;
 import it.eventhub.event.EventDtos.TicketTypeRequest;
 import jakarta.validation.Valid;
@@ -14,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * Events and their ticket types. "Authentication auth" is the logged-in user (null when anonymous):
@@ -28,10 +31,17 @@ public class EventController {
 
     private final EventService eventService;
 
-    // Public: only PUBLISHED, soonest first.
+    // Public: only PUBLISHED, soonest first. Optional filters in EventSearch (?q=&city=&categoryId=...).
     @GetMapping("/api/events")
-    public Page<EventDto> list(@PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC) Pageable pageable) {
-        return eventService.listPublished(pageable);
+    public Page<EventDto> list(EventSearch search,
+                               @PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC) Pageable pageable) {
+        return eventService.search(search, pageable);
+    }
+
+    // Any logged-in user (SecurityConfig default rule).
+    @GetMapping("/api/users/me/recommendations")
+    public List<EventDto> recommendations(Authentication auth) {
+        return eventService.recommendations(auth.getName());
     }
 
     @GetMapping("/api/events/mine")

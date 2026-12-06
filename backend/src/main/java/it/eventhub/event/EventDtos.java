@@ -62,6 +62,15 @@ public final class EventDtos {
         }
     }
 
+    /**
+     * Optional filters of GET /api/events, read from the query string (?q=...&city=...). Null = filter not used.
+     * from/to are ISO instants (2027-01-31T00:00:00Z) on startAt; prices are on basePrice; all bounds inclusive.
+     */
+    public record EventSearch(String q, String city, Long categoryId, EventType type,
+                              BigDecimal minPrice, BigDecimal maxPrice, Instant from, Instant to,
+                              Long organizerId, Boolean onlyAvailable) {
+    }
+
     public record OrganizerDto(Long id, String firstName, String lastName) {
     }
 
