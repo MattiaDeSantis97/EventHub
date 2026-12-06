@@ -11,6 +11,11 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      # Profile images: max 2MB per file. The request limit is a bit higher for the multipart overhead.
+      max-file-size: 2MB
+      max-request-size: 3MB
 
 app:
   jwt:

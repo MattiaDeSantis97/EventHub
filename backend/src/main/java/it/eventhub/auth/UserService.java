@@ -1,6 +1,8 @@
 package it.eventhub.auth;
 
+import it.eventhub.auth.AuthDtos.ChangePasswordRequest;
 import it.eventhub.auth.AuthDtos.RegisterRequest;
+import it.eventhub.auth.AuthDtos.UpdateProfileRequest;
 import it.eventhub.auth.AuthDtos.TokenResponse;
 import it.eventhub.auth.AuthDtos.UserDto;
 import it.eventhub.domain.Role;
@@ -91,7 +93,37 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public UserDto findByEmail(String email) {
-        return users.findByEmail(email).map(UserDto::from)
+        return UserDto.from(getByEmail(email));
+    }
+
+    /** Updates the profile fields only. Email and password have their own rules and are not touched here. */
+    @Transactional
+    public UserDto updateProfile(String email, UpdateProfileRequest req) {
+        User u = getByEmail(email);
+        u.setFirstName(req.firstName().trim());
+        u.setLastName(req.lastName().trim());
+        u.setPhone(req.phone());
+        u.setBirthDate(req.birthDate());
+        u.setCity(req.city());
+        u.setBio(req.bio());
+        return UserDto.from(u);
+    }
+
+    /**
+     * Wrong current password -> 400, not 401: the token is valid (the user IS authenticated),
+     * and a 401 would make a frontend think the session expired and log the user out.
+     */
+    @Transactional
+    public void changePassword(String email, ChangePasswordRequest req) {
+        User u = getByEmail(email);
+        if (!passwordEncoder.matches(req.currentPassword(), u.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is wrong");
+        }
+        u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+    }
+
+    User getByEmail(String email) {
+        return users.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 

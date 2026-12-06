@@ -55,6 +55,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> other(Exception ex, HttpServletRequest req) {
         // ResponseStatusException and Spring MVC's own errors (404 no handler, 405, 415, ...) carry their status.
+        // This includes MaxUploadSizeExceededException (upload over spring.servlet.multipart limits) -> 413.
         if (ex instanceof ErrorResponse er) {
             HttpStatus status = HttpStatus.valueOf(er.getStatusCode().value());
             String detail = er.getBody().getDetail();
