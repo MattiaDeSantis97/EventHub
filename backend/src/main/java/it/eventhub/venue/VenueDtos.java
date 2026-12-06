@@ -1,6 +1,7 @@
 package it.eventhub.venue;
 
 import it.eventhub.domain.Venue;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +22,12 @@ public final class VenueDtos {
             @DecimalMin("-90") @DecimalMax("90") Double latitude,
             @DecimalMin("-180") @DecimalMax("180") Double longitude,
             @Positive Integer capacity) {
+
+        // Both or none: with none the server looks them up from the address (Nominatim).
+        @AssertTrue(message = "latitude and longitude must be given together")
+        public boolean isCoordinatesComplete() {
+            return (latitude == null) == (longitude == null);
+        }
     }
 
     public record VenueDto(Long id, String name, String address, String city, String country,

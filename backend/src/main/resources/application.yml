@@ -29,3 +29,19 @@ app:
     email: ${ADMIN_EMAIL:}
     password: ${ADMIN_PASSWORD:}
   upload-dir: ${UPLOAD_DIR:./uploads}
+  # Third-party APIs (no API keys). URLs can be changed with env vars; tests point them to a local fake server.
+  external:
+    # Sent to Nominatim, whose policy asks for an identifying User-Agent. No personal data here.
+    user-agent: ${EXTERNAL_USER_AGENT:EventHubUniversityProject/1.0}
+    connect-timeout: 2s
+    read-timeout: 4s
+    nominatim:
+      base-url: ${NOMINATIM_URL:https://nominatim.openstreetmap.org}
+      # Nominatim policy: max 1 request per second.
+      min-interval: 1s
+    open-meteo:
+      base-url: ${OPEN_METEO_URL:https://api.open-meteo.com}
+      # Open-Meteo forecasts today + 15 days.
+      forecast-days: 16
+    frankfurter:
+      base-url: ${FRANKFURTER_URL:https://api.frankfurter.dev}

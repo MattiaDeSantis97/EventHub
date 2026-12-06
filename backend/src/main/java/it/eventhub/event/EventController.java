@@ -5,6 +5,7 @@ import it.eventhub.event.EventDtos.EventRequest;
 import it.eventhub.event.EventDtos.EventSearch;
 import it.eventhub.event.EventDtos.TicketTypeDto;
 import it.eventhub.event.EventDtos.TicketTypeRequest;
+import it.eventhub.event.EventDtos.WeatherDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,10 +33,12 @@ public class EventController {
     private final EventService eventService;
 
     // Public: only PUBLISHED, soonest first. Optional filters in EventSearch (?q=&city=&categoryId=...).
+    // Optional ?currency=USD adds convertedPrice to the event and to each ticket type (Frankfurter rates).
     @GetMapping("/api/events")
     public Page<EventDto> list(EventSearch search,
-                               @PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC) Pageable pageable) {
-        return eventService.search(search, pageable);
+                               @PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC) Pageable pageable,
+                               @RequestParam(required = false) String currency) {
+        return eventService.search(search, pageable, currency);
     }
 
     // Any logged-in user (SecurityConfig default rule).
@@ -51,10 +54,16 @@ public class EventController {
         return eventService.listMine(auth.getName(), pageable);
     }
 
-    // Public if PUBLISHED, otherwise 404 unless owner/ADMIN.
+    // Public if PUBLISHED, otherwise 404 unless owner/ADMIN. Optional ?currency= as in the list.
     @GetMapping("/api/events/{id}")
-    public EventDto get(@PathVariable Long id, Authentication auth) {
-        return eventService.get(id, auth);
+    public EventDto get(@PathVariable Long id, Authentication auth, @RequestParam(required = false) String currency) {
+        return eventService.get(id, auth, currency);
+    }
+
+    // Same visibility as the detail. Forecast of the event day (Open-Meteo), 503 if the service is down.
+    @GetMapping("/api/events/{id}/weather")
+    public WeatherDto weather(@PathVariable Long id, Authentication auth) {
+        return eventService.weather(id, auth);
     }
 
     @PostMapping("/api/events")

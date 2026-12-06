@@ -43,6 +43,13 @@ public class VenueController {
         return venueService.update(id, req);
     }
 
+    // Retry geocoding on demand: 200 with the new coordinates, 422 if the address is not found, 503 if Nominatim is down.
+    @PostMapping("/{id}/geocode")
+    @PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")
+    public VenueDto geocode(@PathVariable Long id) {
+        return venueService.geocode(id);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasRole('ADMIN')")

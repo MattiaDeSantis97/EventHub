@@ -38,7 +38,8 @@ public class SecurityConfig {
                         // Public catalog. DRAFT/CANCELLED events are hidden in EventService, not here.
                         // "/api/events/*" also covers /api/events/trending (public statistic).
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/venues", "/api/venues/*",
-                                "/api/events", "/api/events/*", "/api/events/*/reviews", "/api/stats/**").permitAll()
+                                "/api/events", "/api/events/*", "/api/events/*/reviews", "/api/events/*/weather",
+                                "/api/stats/**").permitAll()
                         // Statistics by role. /api/events/*/stats needs a token (default rule below) and the
                         // owner-or-ADMIN check in StatsService.
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

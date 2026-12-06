@@ -1,5 +1,6 @@
 package it.eventhub.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import it.eventhub.category.CategoryDtos.CategoryDto;
 import it.eventhub.domain.Concert;
 import it.eventhub.domain.Conference;
@@ -7,6 +8,9 @@ import it.eventhub.domain.Event;
 import it.eventhub.domain.ReviewRepository.RatingStats;
 import it.eventhub.domain.TicketType;
 import it.eventhub.domain.User;
+import it.eventhub.external.FrankfurterClient.ExchangeRate;
+import it.eventhub.external.OpenMeteoClient;
+import it.eventhub.external.OpenMeteoClient.DailyForecast;
 import it.eventhub.venue.VenueDtos.VenueDto;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
@@ -19,7 +23,9 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 public final class EventDtos {
@@ -80,10 +86,50 @@ public final class EventDtos {
             @NotNull @Min(1) Integer quantityTotal) {
     }
 
-    public record TicketTypeDto(Long id, String name, BigDecimal price, int quantityTotal, int quantitySold) {
+    public record TicketTypeDto(Long id, String name, BigDecimal price, int quantityTotal, int quantitySold,
+                                ConvertedPrice convertedPrice) {
 
         public static TicketTypeDto from(TicketType t) {
-            return new TicketTypeDto(t.getId(), t.getName(), t.getPrice(), t.getQuantityTotal(), t.getQuantitySold());
+            return from(t, null);
+        }
+
+        public static TicketTypeDto from(TicketType t, ExchangeRate rate) {
+            return new TicketTypeDto(t.getId(), t.getName(), t.getPrice(), t.getQuantityTotal(), t.getQuantitySold(),
+                    ConvertedPrice.of(t.getPrice(), rate));
+        }
+    }
+
+    /** A price in the currency asked with ?currency=XXX. Rounded to 2 decimals (HALF_EVEN, "banker's rounding"). */
+    public record ConvertedPrice(BigDecimal amount, String currency, BigDecimal rate, LocalDate rateDate) {
+
+        /** null when no conversion was asked or the rate service was down. */
+        static ConvertedPrice of(BigDecimal price, ExchangeRate rate) {
+            return rate == null ? null : new ConvertedPrice(price.multiply(rate.rate()).setScale(2, RoundingMode.HALF_EVEN),
+                    rate.currency(), rate.rate(), rate.date());
+        }
+    }
+
+    /**
+     * GET /api/events/{id}/weather. Either available=false with a reason, or the forecast for the event day.
+     * Null fields are not written in the JSON.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record WeatherDto(boolean available, String reason, LocalDate date, Double tempMax, Double tempMin,
+                             Integer precipitationProbability, String weatherDescription, Boolean outdoorRisk,
+                             String source) {
+
+        /** From this rain probability (%) an outdoor event is flagged as risky for the organizer. */
+        static final int OUTDOOR_RISK_PRECIPITATION = 60;
+
+        static WeatherDto unavailable(String reason) {
+            return new WeatherDto(false, reason, null, null, null, null, null, null, null);
+        }
+
+        static WeatherDto from(DailyForecast f) {
+            Integer rain = f.precipitationProbability();
+            return new WeatherDto(true, null, f.date(), f.tempMax(), f.tempMin(), rain,
+                    OpenMeteoClient.describe(f.weatherCode()), rain != null && rain >= OUTDOOR_RISK_PRECIPITATION,
+                    "open-meteo");
         }
     }
 
@@ -95,14 +141,16 @@ public final class EventDtos {
                            Event.Status status, BigDecimal basePrice, String currency,
                            VenueDto venue, CategoryDto category, OrganizerDto organizer,
                            String artist, String genre, String speakers, String agenda,
-                           List<TicketTypeDto> ticketTypes, Double averageRating, long reviewCount) {
+                           List<TicketTypeDto> ticketTypes, Double averageRating, long reviewCount,
+                           ConvertedPrice convertedPrice) {
 
         /** No review data (new event). */
         public static EventDto from(Event e) {
-            return from(e, null);
+            return from(e, null, null);
         }
 
-        public static EventDto from(Event e, RatingStats stats) {
+        /** rate: from the event currency to the one asked with ?currency (null = no conversion). */
+        public static EventDto from(Event e, RatingStats stats, ExchangeRate rate) {
             Concert concert = e instanceof Concert c ? c : null;
             Conference conference = e instanceof Conference c ? c : null;
             User o = e.getOrganizer();
@@ -114,9 +162,10 @@ public final class EventDtos {
                     concert != null ? concert.getGenre() : null,
                     conference != null ? conference.getSpeakers() : null,
                     conference != null ? conference.getAgenda() : null,
-                    e.getTicketTypes().stream().map(TicketTypeDto::from).toList(),
+                    e.getTicketTypes().stream().map(t -> TicketTypeDto.from(t, rate)).toList(),
                     stats != null ? Math.round(stats.getAverage() * 10) / 10.0 : null,
-                    stats != null ? stats.getCount() : 0);
+                    stats != null ? stats.getCount() : 0,
+                    ConvertedPrice.of(e.getBasePrice(), rate));
         }
     }
 

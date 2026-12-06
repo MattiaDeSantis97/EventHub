@@ -1,5 +1,6 @@
 package it.eventhub.common;
 
+import it.eventhub.external.ExternalServiceException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +51,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ApiError> conflict(DataIntegrityViolationException ex, HttpServletRequest req) {
         return respond(HttpStatus.CONFLICT, "Data conflict", req, null);
+    }
+
+    // Only endpoints that exist for the external data let this escape (weather, geocode retry):
+    // 503 = "our server is fine, a service we depend on is not, try later".
+    @ExceptionHandler(ExternalServiceException.class)
+    ResponseEntity<ApiError> externalDown(ExternalServiceException ex, HttpServletRequest req) {
+        log.warn("External service failed on {}: {}", req.getRequestURI(), ex.getMessage());
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), req, null);
     }
 
     @ExceptionHandler(Exception.class)

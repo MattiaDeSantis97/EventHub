@@ -11,14 +11,21 @@ import it.eventhub.domain.ReviewRepository;
 import it.eventhub.domain.ReviewRepository.RatingStats;
 import it.eventhub.domain.TicketType;
 import it.eventhub.domain.TicketTypeRepository;
+import it.eventhub.domain.Venue;
 import it.eventhub.event.EventDtos.EventDto;
 import it.eventhub.event.EventDtos.EventRequest;
 import it.eventhub.event.EventDtos.EventSearch;
 import it.eventhub.event.EventDtos.EventType;
 import it.eventhub.event.EventDtos.TicketTypeDto;
 import it.eventhub.event.EventDtos.TicketTypeRequest;
+import it.eventhub.event.EventDtos.WeatherDto;
+import it.eventhub.external.ExternalServiceException;
+import it.eventhub.external.FrankfurterClient;
+import it.eventhub.external.FrankfurterClient.ExchangeRate;
+import it.eventhub.external.OpenMeteoClient;
 import it.eventhub.venue.VenueService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
@@ -31,13 +38,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventService {
@@ -51,14 +63,17 @@ public class EventService {
     private final UserService userService;
     private final VenueService venueService;
     private final CategoryService categoryService;
+    private final OpenMeteoClient openMeteo;
+    private final FrankfurterClient frankfurter;
 
     // ---------- read ----------
 
     /** Public search: filters in EventSpecs (always PUBLISHED), sort checked against SORTABLE. */
     @Transactional(readOnly = true)
-    public Page<EventDto> search(EventSearch search, Pageable pageable) {
+    public Page<EventDto> search(EventSearch search, Pageable pageable, String currency) {
         requireSortable(pageable);
-        return withRatings(events.findAll(EventSpecs.publicSearch(search), pageable));
+        requireCurrencyCode(currency);
+        return withRatings(events.findAll(EventSpecs.publicSearch(search), pageable), currency);
     }
 
     @Transactional(readOnly = true)
@@ -73,17 +88,33 @@ public class EventService {
         List<Event> list = events.recommendedFor(email, Event.Status.PUBLISHED, Order.Status.PAID, Instant.now(),
                 Limit.of(RECOMMENDATIONS));
         Map<Long, RatingStats> stats = ratings(list);
-        return list.stream().map(e -> EventDto.from((Event) Hibernate.unproxy(e), stats.get(e.getId()))).toList();
+        return list.stream().map(e -> EventDto.from((Event) Hibernate.unproxy(e), stats.get(e.getId()), null)).toList();
     }
 
-    /** PUBLISHED: everyone. DRAFT/CANCELLED: only owner or ADMIN, others get 404 (they must not know it exists). */
+    /** Visibility in getVisible. With ?currency=XXX prices are also converted. */
     @Transactional(readOnly = true)
-    public EventDto get(Long id, Authentication auth) {
-        Event e = getById(id);
-        if (e.getStatus() != Event.Status.PUBLISHED && !isOwnerOrAdmin(e, auth)) {
-            throw notFound();
+    public EventDto get(Long id, Authentication auth, String currency) {
+        requireCurrencyCode(currency);
+        return withRatings(getVisible(id, auth), currency);
+    }
+
+    /**
+     * Forecast for the event day at the venue. Same visibility as the event detail.
+     * "Not possible" cases (no coordinates, date outside the forecast window) are a normal 200 answer;
+     * Open-Meteo down is 503, because the forecast is the only thing this endpoint returns.
+     */
+    @Transactional(readOnly = true)
+    public WeatherDto weather(Long id, Authentication auth) {
+        Event e = getVisible(id, auth);
+        Venue v = e.getVenue();
+        if (v.getLatitude() == null || v.getLongitude() == null) {
+            return WeatherDto.unavailable("Venue has no coordinates");
         }
-        return withRatings(e);
+        LocalDate date = LocalDate.ofInstant(e.getStartAt(), ZoneOffset.UTC);
+        if (!openMeteo.isInForecastWindow(date)) {
+            return WeatherDto.unavailable("Forecast not available for this date");
+        }
+        return WeatherDto.from(openMeteo.forecast(v.getLatitude(), v.getLongitude(), date));
     }
 
     // ---------- write ----------
@@ -204,10 +235,15 @@ public class EventService {
         }
     }
 
-    /** Ratings of a whole page with ONE grouped query (not one query per event). */
     private Page<EventDto> withRatings(Page<Event> page) {
+        return withRatings(page, null);
+    }
+
+    /** Ratings of a whole page with ONE grouped query (not one query per event); prices converted if asked. */
+    private Page<EventDto> withRatings(Page<Event> page, String currency) {
         Map<Long, RatingStats> stats = ratings(page.getContent());
-        return page.map(e -> EventDto.from(e, stats.get(e.getId())));
+        Map<String, ExchangeRate> rates = rates(page.getContent(), currency);
+        return page.map(e -> EventDto.from(e, stats.get(e.getId()), rates.get(e.getCurrency())));
     }
 
     private Map<Long, RatingStats> ratings(List<Event> list) {
@@ -217,7 +253,49 @@ public class EventService {
     }
 
     private EventDto withRatings(Event e) {
-        return EventDto.from(e, reviews.ratingStats(List.of(e.getId())).stream().findFirst().orElse(null));
+        return withRatings(e, null);
+    }
+
+    private EventDto withRatings(Event e, String currency) {
+        return EventDto.from(e, reviews.ratingStats(List.of(e.getId())).stream().findFirst().orElse(null),
+                rates(List.of(e), currency).get(e.getCurrency()));
+    }
+
+    // ---------- price conversion (Frankfurter) ----------
+
+    private static void requireCurrencyCode(String currency) {
+        if (currency != null && !currency.matches("[A-Z]{3}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "currency must be a 3-letter ISO 4217 code in uppercase, like USD");
+        }
+    }
+
+    /**
+     * One rate per distinct event currency of the page (usually just EUR -> one lookup), not one per event.
+     * Empty map = no conversion asked. A null value = service down for that currency.
+     */
+    private Map<String, ExchangeRate> rates(List<Event> list, String to) {
+        Map<String, ExchangeRate> rates = new HashMap<>();
+        if (to != null) {
+            list.stream().map(Event::getCurrency).distinct().forEach(from -> rates.put(from, rate(from, to)));
+        }
+        return rates;
+    }
+
+    /**
+     * Conversion is extra information: if Frankfurter is down the events are still returned, with
+     * convertedPrice null. An unsupported currency is the client's mistake instead: 400 (from FrankfurterClient).
+     */
+    private ExchangeRate rate(String from, String to) {
+        if (from.equals(to)) {
+            return new ExchangeRate(to, BigDecimal.ONE, LocalDate.now(ZoneOffset.UTC)); // nothing to ask
+        }
+        try {
+            return frankfurter.latest(from, to);
+        } catch (ExternalServiceException ex) {
+            log.warn("Prices returned without conversion to {}: {}", to, ex.getMessage());
+            return null;
+        }
     }
 
     /** State machine: the only allowed moves are DRAFT -> PUBLISHED and PUBLISHED -> CANCELLED. */
@@ -239,6 +317,15 @@ public class EventService {
         if (taken) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This event already has a ticket type named " + name);
         }
+    }
+
+    /** PUBLISHED: everyone. DRAFT/CANCELLED: only owner or ADMIN, others get 404 (they must not know it exists). */
+    private Event getVisible(Long id, Authentication auth) {
+        Event e = getById(id);
+        if (e.getStatus() != Event.Status.PUBLISHED && !isOwnerOrAdmin(e, auth)) {
+            throw notFound();
+        }
+        return e;
     }
 
     private Event getById(Long id) {
