@@ -37,7 +37,7 @@ The app reads env vars; defaults in `application.yml` match the dev `.env`. For 
 
 ## Endpoints
 
-All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
+All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`, `/api/events/{id}/reviews`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
 
 | Method | Path | Description |
 |---|---|---|
@@ -71,8 +71,19 @@ All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the
 | POST | `/api/events/{eventId}/ticket-types` | Owner or ADMIN: `{name, price (>= 0), quantityTotal (>= 1)}`. 409 if the name exists in the event |
 | PUT | `/api/ticket-types/{id}` | Owner or ADMIN: 409 if `quantityTotal` < `quantitySold` |
 | DELETE | `/api/ticket-types/{id}` | Owner or ADMIN: 204, 409 if tickets were sold |
+| POST | `/api/orders` | Any logged-in user. Body `{items: [{ticketTypeId, quantity (1..10)}], holderName?}` (max 20 items). One transaction: 201 with the order (`PAID`, payment is simulated) and one ticket per unit (random UUID `code`). 409 if the event is not `PUBLISHED` or already started, 409 "Sold out", 400 if the items use different currencies, 404 if a ticket type is missing |
+| GET | `/api/orders/mine` | Own orders, paginated, newest first |
+| GET | `/api/orders/{id}` | Buyer or ADMIN, otherwise 404 |
+| POST | `/api/orders/{id}/cancel` | Buyer or ADMIN (else 404). Only `PAID` and only if every event starts more than 24h from now (else 409). Tickets go back on sale, status `CANCELLED` |
+| GET | `/api/tickets/mine` | Own tickets (all orders, with `orderStatus`), with event title and start, paginated |
+| GET | `/api/events/{eventId}/orders` | ORGANIZER of the event or ADMIN (else 403): orders with tickets of the event, paginated |
+| GET | `/api/events/{eventId}/sales` | ORGANIZER of the event or ADMIN (else 403): `{ticketsSold, revenue, currency}`, only `PAID` orders |
+| GET | `/api/events/{eventId}/reviews` | Public, paginated, newest first. Reviewer shown as first name + last initial (`Mario R.`) |
+| POST | `/api/events/{eventId}/reviews` | Logged-in user. Body `{rating (1..5), comment? (max 1000)}`. 403 without a ticket in a `PAID` order for the event, 409 if the event has not ended yet, 409 if already reviewed |
+| PUT | `/api/reviews/{id}` | Author or ADMIN (else 403). Same body |
+| DELETE | `/api/reviews/{id}` | Author or ADMIN (else 403): 204 |
 
-The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`) and `ticketTypes`.
+The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`), `ticketTypes`, `averageRating` (1 decimal, `null` without reviews) and `reviewCount`.
 
 ### Role matrix (catalog)
 
@@ -84,5 +95,16 @@ The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (
 | Delete venues | no | no | no | yes |
 | Create events, list own (`/mine`) | no | no | yes | yes |
 | See DRAFT/CANCELLED, edit, publish, cancel, delete an event, manage its ticket types | no | no | own events only | any event |
+
+### Role matrix (orders and reviews)
+
+| Action | Anonymous | USER | ORGANIZER | ADMIN |
+|---|---|---|---|---|
+| Buy tickets, list own orders and tickets | no | yes | yes | yes |
+| Read or cancel an order | no | own only | own only | any |
+| Orders and sales summary of an event | no | no | own events only | any event |
+| Read reviews | yes | yes | yes | yes |
+| Write a review (ticket in a PAID order, event ended) | no | yes | yes | yes |
+| Edit/delete a review | no | own only | own only | any |
 
 The user JSON has `profileImageUrl` (e.g. `/api/users/5/image`) or `null`; the file path on disk is never exposed.
