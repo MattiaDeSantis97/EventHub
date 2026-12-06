@@ -80,25 +80,35 @@ public abstract class ApiTestSupport {
 
     /** Concert owned by orgA, 10 days from now. Published if asked. */
     protected long event(String currency, boolean publish) throws Exception {
+        return event(orgA, Map.of("currency", currency), publish);
+    }
+
+    /** Concert "Vasco Live" 10 days from now, 30 EUR, test venue and category; "overrides" replaces any field. */
+    protected long event(String token, Map<String, Object> overrides, boolean publish) throws Exception {
         Map<String, Object> m = new HashMap<>();
         m.put("type", "CONCERT");
         m.put("title", "Vasco Live");
         m.put("startAt", Instant.now().plus(10, ChronoUnit.DAYS).toString());
         m.put("endAt", Instant.now().plus(10, ChronoUnit.DAYS).plus(3, ChronoUnit.HOURS).toString());
         m.put("basePrice", 30);
-        m.put("currency", currency);
+        m.put("currency", "EUR");
         m.put("venueId", venueId);
         m.put("categoryId", categoryId);
         m.put("artist", "Vasco Rossi");
-        long id = id(call(post("/api/events"), orgA, m).andExpect(status().isCreated()));
+        m.putAll(overrides);
+        long id = id(call(post("/api/events"), token, m).andExpect(status().isCreated()));
         if (publish) {
-            call(post("/api/events/" + id + "/publish"), orgA, null).andExpect(status().isOk());
+            call(post("/api/events/" + id + "/publish"), token, null).andExpect(status().isOk());
         }
         return id;
     }
 
     protected long ticketType(long eventId, String name, double price, int total) throws Exception {
-        return id(call(post("/api/events/" + eventId + "/ticket-types"), orgA,
+        return ticketType(orgA, eventId, name, price, total);
+    }
+
+    protected long ticketType(String token, long eventId, String name, double price, int total) throws Exception {
+        return id(call(post("/api/events/" + eventId + "/ticket-types"), token,
                 Map.of("name", name, "price", price, "quantityTotal", total)).andExpect(status().isCreated()));
     }
 
