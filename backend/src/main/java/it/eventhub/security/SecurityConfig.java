@@ -2,6 +2,7 @@ package it.eventhub.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import it.eventhub.common.ApiError;
+import it.eventhub.domain.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -24,8 +25,8 @@ import java.io.IOException;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, ObjectMapper mapper)
-            throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, UserRepository users,
+                                            ObjectMapper mapper) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -37,7 +38,7 @@ public class SecurityConfig {
                                 write(mapper, req, res, HttpStatus.UNAUTHORIZED, "Authentication required"))
                         .accessDeniedHandler((req, res, ex) ->
                                 write(mapper, req, res, HttpStatus.FORBIDDEN, "Access denied")))
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthFilter(jwtService, users), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 

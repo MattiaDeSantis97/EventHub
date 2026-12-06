@@ -11,7 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Date;
 
-/** Issues and verifies HS256 access tokens. Claims: sub = email, roles = role names. */
+/**
+ * Issues and verifies HS256 access tokens. Claims: sub = email, roles = role names.
+ * The roles claim is informational only: JwtAuthFilter reads the real roles from the database.
+ */
 @Service
 public class JwtService {
 

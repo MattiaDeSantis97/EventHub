@@ -35,7 +35,8 @@ public class UserController {
 
     @PutMapping("/api/admin/users/{id}/roles")
     @PreAuthorize("hasRole('ADMIN')")
-    public UserDto setRoles(@PathVariable Long id, @Valid @RequestBody SetRolesRequest req) {
-        return userService.setRoles(id, req.roles());
+    public UserDto setRoles(@PathVariable Long id, @Valid @RequestBody SetRolesRequest req,
+                            @AuthenticationPrincipal String email) {
+        return userService.setRoles(id, req.roles(), email);
     }
 }

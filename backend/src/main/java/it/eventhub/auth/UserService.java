@@ -28,6 +28,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class UserService {
 
+    /** BCrypt hash (cost 10, same as the real ones) of a random password nobody knows. Used only for timing. */
+    private static final String DUMMY_HASH = "$2a$10$R0dnenkJZGl5CS8Np//MPeOTSsRmfN.Gt8zV04ozb4WGb2yxbW6du";
+
     private final UserRepository users;
     private final RoleRepository roles;
     private final PasswordEncoder passwordEncoder;
@@ -74,10 +77,13 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public TokenResponse login(String email, String password) {
-        User u = users.findByEmail(normalize(email))
-                .filter(User::isEnabled)
-                .filter(found -> passwordEncoder.matches(password, found.getPasswordHash()))
-                .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
+        User u = users.findByEmail(normalize(email)).orElse(null);
+        // Always run BCrypt, even for unknown emails, so the response time does not reveal
+        // whether an email is registered.
+        boolean passwordOk = passwordEncoder.matches(password, u != null ? u.getPasswordHash() : DUMMY_HASH);
+        if (u == null || !passwordOk || !u.isEnabled()) {
+            throw new BadCredentialsException("Invalid email or password");
+        }
         List<String> roleNames = u.getRoles().stream().map(r -> r.getName().name()).toList();
         String token = jwtService.createToken(u.getEmail(), roleNames);
         return new TokenResponse(token, "Bearer", jwtService.getExpirationMs() / 1000);
@@ -95,9 +101,14 @@ public class UserService {
     }
 
     @Transactional
-    public UserDto setRoles(Long id, Set<Role.Name> roleNames) {
+    public UserDto setRoles(Long id, Set<Role.Name> roleNames, String currentAdminEmail) {
         User u = users.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        // An admin cannot remove ADMIN from himself. This also protects the last admin: only an admin
+        // can call this endpoint, so if the target is another admin there are at least two of them.
+        if (u.getEmail().equals(currentAdminEmail) && !roleNames.contains(Role.Name.ADMIN)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot remove your own ADMIN role");
+        }
         u.setRoles(new HashSet<>(roles.findByNameIn(roleNames)));
         return UserDto.from(u);
     }
