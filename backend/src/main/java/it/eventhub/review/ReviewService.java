@@ -21,6 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -60,6 +64,14 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public Page<ReviewDto> listForEvent(Long eventId, Pageable pageable) {
         return reviews.findByEventId(eventId, pageable).map(ReviewDto::from);
+    }
+
+    /** Reviews of many events with ONE query, grouped by event id, newest first (GraphQL batch loading). */
+    @Transactional(readOnly = true)
+    public Map<Long, List<ReviewDto>> listForEvents(Collection<Long> eventIds) {
+        return reviews.findByEventIdInOrderByCreatedAtDesc(eventIds).stream()
+                .map(ReviewDto::from)
+                .collect(Collectors.groupingBy(ReviewDto::eventId, Collectors.toList()));
     }
 
     @Transactional

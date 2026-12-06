@@ -42,6 +42,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,9 +72,23 @@ public class EventService {
     /** Public search: filters in EventSpecs (always PUBLISHED), sort checked against SORTABLE. */
     @Transactional(readOnly = true)
     public Page<EventDto> search(EventSearch search, Pageable pageable, String currency) {
-        requireSortable(pageable);
         requireCurrencyCode(currency);
-        return withRatings(events.findAll(EventSpecs.publicSearch(search), pageable), currency);
+        return withRatings(searchEntities(search, pageable), currency);
+    }
+
+    /** Same search as the REST list, but returns the entities: GraphQL resolves the other fields on demand. */
+    @Transactional(readOnly = true)
+    public Page<Event> searchEntities(EventSearch search, Pageable pageable) {
+        requireSortable(pageable);
+        return events.findAll(EventSpecs.publicSearch(search), pageable);
+    }
+
+    /** Ticket types of many events with ONE query, grouped by event id (GraphQL batch loading). */
+    @Transactional(readOnly = true)
+    public Map<Long, List<TicketTypeDto>> ticketTypesByEvent(Collection<Long> eventIds) {
+        return ticketTypes.findByEventIdInOrderById(eventIds).stream()
+                .collect(Collectors.groupingBy(t -> t.getEvent().getId(),
+                        Collectors.mapping(TicketTypeDto::from, Collectors.toList())));
     }
 
     @Transactional(readOnly = true)
@@ -246,7 +261,8 @@ public class EventService {
         return page.map(e -> EventDto.from(e, stats.get(e.getId()), rates.get(e.getCurrency())));
     }
 
-    private Map<Long, RatingStats> ratings(List<Event> list) {
+    /** Average rating and count per event id, ONE grouped query for the whole list. */
+    public Map<Long, RatingStats> ratings(List<Event> list) {
         List<Long> ids = list.stream().map(Event::getId).toList();
         return ids.isEmpty() ? Map.of() : reviews.ratingStats(ids).stream()
                 .collect(Collectors.toMap(RatingStats::getEventId, Function.identity()));
@@ -320,7 +336,8 @@ public class EventService {
     }
 
     /** PUBLISHED: everyone. DRAFT/CANCELLED: only owner or ADMIN, others get 404 (they must not know it exists). */
-    private Event getVisible(Long id, Authentication auth) {
+    @Transactional(readOnly = true)
+    public Event getVisible(Long id, Authentication auth) {
         Event e = getById(id);
         if (e.getStatus() != Event.Status.PUBLISHED && !isOwnerOrAdmin(e, auth)) {
             throw notFound();

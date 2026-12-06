@@ -24,6 +24,10 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     @EntityGraph(attributePaths = "user")
     Page<Review> findByEventId(Long eventId, Pageable pageable);
 
+    // Reviews of many events at once (GraphQL batch loading), reviewer in the same SELECT.
+    @EntityGraph(attributePaths = "user")
+    List<Review> findByEventIdInOrderByCreatedAtDesc(Collection<Long> eventIds);
+
     boolean existsByUserEmailAndEventId(String email, Long eventId);
 
     /** Average and count for many events in ONE query (GROUP BY), so an event page does not do one query per event. */

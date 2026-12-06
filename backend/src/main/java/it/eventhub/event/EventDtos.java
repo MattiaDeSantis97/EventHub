@@ -169,7 +169,7 @@ public final class EventDtos {
         }
     }
 
-    static EventType typeOf(Event e) {
+    public static EventType typeOf(Event e) {
         return e instanceof Concert ? EventType.CONCERT : EventType.CONFERENCE;
     }
 }
