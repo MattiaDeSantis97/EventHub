@@ -37,7 +37,7 @@ The app reads env vars; defaults in `application.yml` match the dev `.env`. For 
 
 ## Endpoints
 
-All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`, `/api/events/{id}/reviews`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
+All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`, `/api/events/{id}/reviews`, `/api/events/trending`, `/api/stats/**`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
 
 | Method | Path | Description |
 |---|---|---|
@@ -60,7 +60,7 @@ All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the
 | POST | `/api/venues` | ORGANIZER/ADMIN: `{name, address, city, country, latitude (-90..90), longitude (-180..180), capacity (>0)}` |
 | PUT | `/api/venues/{id}` | ORGANIZER/ADMIN: update |
 | DELETE | `/api/venues/{id}` | ADMIN: 204, 409 if events use it |
-| GET | `/api/events` | Public: only `PUBLISHED`, paginated, default sort `startAt` asc (`?page=0&size=20&sort=startAt,asc`) |
+| GET | `/api/events` | Public: only `PUBLISHED`, paginated, default sort `startAt` asc (`?page=0&size=20&sort=startAt,asc`). Optional filters (combined with AND): `q` (title or description contains, case-insensitive), `city` (venue city), `categoryId`, `type` (`CONCERT`/`CONFERENCE`), `minPrice`, `maxPrice` (on `basePrice`), `from`, `to` (ISO instants on `startAt`), `organizerId`, `onlyAvailable=true` (at least one ticket type not sold out). `sort` only on `startAt`, `basePrice`, `title`, `createdAt` (`,asc`/`,desc`), anything else 400 |
 | GET | `/api/events/{id}` | Public if `PUBLISHED`; `DRAFT`/`CANCELLED` only for the owner or ADMIN, otherwise 404 |
 | GET | `/api/events/mine` | ORGANIZER/ADMIN: own events, all statuses, paginated |
 | POST | `/api/events` | ORGANIZER/ADMIN: create as `DRAFT`. Body: `type` (`CONCERT` or `CONFERENCE`), `title`, `description`, `startAt` (future), `endAt` (> startAt), `basePrice` (>= 0), `currency` (default `EUR`), `venueId`, `categoryId`; concert: `artist` (required), `genre`; conference: `speakers`, `agenda`. 404 if venue/category missing |
@@ -82,6 +82,13 @@ All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the
 | POST | `/api/events/{eventId}/reviews` | Logged-in user. Body `{rating (1..5), comment? (max 1000)}`. 403 without a ticket in a `PAID` order for the event, 409 if the event has not ended yet, 409 if already reviewed |
 | PUT | `/api/reviews/{id}` | Author or ADMIN (else 403). Same body |
 | DELETE | `/api/reviews/{id}` | Author or ADMIN (else 403): 204 |
+| GET | `/api/users/me/recommendations` | Logged-in user: up to 10 upcoming `PUBLISHED` events in categories where the user has a `PAID` ticket, without the events already bought |
+| GET | `/api/events/trending?limit=10` | Public: upcoming `PUBLISHED` events ranked by tickets sold (PAID orders) in the last 30 days, ties by average rating. `limit` 1..50 |
+| GET | `/api/stats/categories` | Public: per category, number of `PUBLISHED` events and average `basePrice` (0 if none) |
+| GET | `/api/events/{id}/stats` | ORGANIZER of the event or ADMIN (else 403): `ticketsSold`, `revenue`, `ordersCount`, `averageRating`, `reviewCount`, per ticket type `sold`/`total`/`sellThroughPercent`. Only `PAID` orders |
+| GET | `/api/organizer/stats` | ORGANIZER/ADMIN: own totals (`eventsCount`, `ticketsSold`, `revenue`) and one row per event, highest revenue first. ADMIN may pass `?organizerId=` (others get 403) |
+| GET | `/api/admin/stats/top-organizers?limit=5` | ADMIN: organizers by `PAID` revenue. `limit` 1..50 |
+| GET | `/api/admin/stats/sales-by-month?year=YYYY` | ADMIN: 12 rows (`month` `YYYY-MM`, `ticketsSold`, `revenue`), months without sales included with 0. Months in UTC. `year` 2000..2100 |
 
 The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`), `ticketTypes`, `averageRating` (1 decimal, `null` without reviews) and `reviewCount`.
 
@@ -106,5 +113,19 @@ The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (
 | Read reviews | yes | yes | yes | yes |
 | Write a review (ticket in a PAID order, event ended) | no | yes | yes | yes |
 | Edit/delete a review | no | own only | own only | any |
+
+### Query techniques
+
+Revenue always means the sum of `tickets.price` of `PAID` orders (cancelled orders never count). Aggregates return 0, not null.
+
+| Technique | Endpoint | File |
+|---|---|---|
+| Spring Data Specification (JPA Criteria) | `GET /api/events` (filters) | `backend/src/main/java/it/eventhub/event/EventSpecs.java` |
+| Sort whitelist | `GET /api/events`, `GET /api/events/mine` | `EventService.requireSortable` |
+| JPQL + interface projection | `/api/events/{id}/stats`, `/api/organizer/stats`, `/api/admin/stats/top-organizers` | `backend/src/main/java/it/eventhub/stats/StatsRepository.java` |
+| JPQL + DTO constructor projection (`select new`) | `/api/stats/categories` | `StatsRepository.categoryStats`, `CategoryStatsDto.java` |
+| JPQL with subqueries | `/api/users/me/recommendations` | `backend/src/main/java/it/eventhub/domain/EventRepository.java` (`recommendedFor`) |
+| Native SQL (`nativeQuery = true`: CTE, `date_trunc`, `generate_series`) | `/api/admin/stats/sales-by-month`, `/api/events/trending` | `StatsRepository.salesByMonth`, `StatsRepository.trending` |
+| Indexes | used by the queries above | `backend/src/main/resources/db/migration/V4__indexes.sql` |
 
 The user JSON has `profileImageUrl` (e.g. `/api/users/5/image`) or `null`; the file path on disk is never exposed.
