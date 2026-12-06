@@ -37,7 +37,7 @@ The app reads env vars; defaults in `application.yml` match the dev `.env`. For 
 
 ## Endpoints
 
-All endpoints except `/api/auth/**` need `Authorization: Bearer <token>`. Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
+All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
 
 | Method | Path | Description |
 |---|---|---|
@@ -51,5 +51,38 @@ All endpoints except `/api/auth/**` need `Authorization: Bearer <token>`. Errors
 | GET | `/api/users/{id}/image` | Image bytes with the right `Content-Type`, 404 if none (any logged-in user) |
 | GET | `/api/admin/users` | ADMIN: paginated user list |
 | PUT | `/api/admin/users/{id}/roles` | ADMIN: set roles |
+| GET | `/api/categories` | Public: all categories, by name |
+| POST | `/api/categories` | ADMIN: body `{name, description}`. 409 if the name exists |
+| PUT | `/api/categories/{id}` | ADMIN: update |
+| DELETE | `/api/categories/{id}` | ADMIN: 204, 409 if events use it |
+| GET | `/api/venues` | Public: paginated, sorted by name |
+| GET | `/api/venues/{id}` | Public |
+| POST | `/api/venues` | ORGANIZER/ADMIN: `{name, address, city, country, latitude (-90..90), longitude (-180..180), capacity (>0)}` |
+| PUT | `/api/venues/{id}` | ORGANIZER/ADMIN: update |
+| DELETE | `/api/venues/{id}` | ADMIN: 204, 409 if events use it |
+| GET | `/api/events` | Public: only `PUBLISHED`, paginated, default sort `startAt` asc (`?page=0&size=20&sort=startAt,asc`) |
+| GET | `/api/events/{id}` | Public if `PUBLISHED`; `DRAFT`/`CANCELLED` only for the owner or ADMIN, otherwise 404 |
+| GET | `/api/events/mine` | ORGANIZER/ADMIN: own events, all statuses, paginated |
+| POST | `/api/events` | ORGANIZER/ADMIN: create as `DRAFT`. Body: `type` (`CONCERT` or `CONFERENCE`), `title`, `description`, `startAt` (future), `endAt` (> startAt), `basePrice` (>= 0), `currency` (default `EUR`), `venueId`, `categoryId`; concert: `artist` (required), `genre`; conference: `speakers`, `agenda`. 404 if venue/category missing |
+| PUT | `/api/events/{id}` | Owner or ADMIN (else 403). Same body; `type` cannot change (400) |
+| POST | `/api/events/{id}/publish` | Owner or ADMIN: `DRAFT` -> `PUBLISHED`, else 409 |
+| POST | `/api/events/{id}/cancel` | Owner or ADMIN: `PUBLISHED` -> `CANCELLED`, else 409 |
+| DELETE | `/api/events/{id}` | Owner or ADMIN: 204, only `DRAFT` (else 409) |
+| POST | `/api/events/{eventId}/ticket-types` | Owner or ADMIN: `{name, price (>= 0), quantityTotal (>= 1)}`. 409 if the name exists in the event |
+| PUT | `/api/ticket-types/{id}` | Owner or ADMIN: 409 if `quantityTotal` < `quantitySold` |
+| DELETE | `/api/ticket-types/{id}` | Owner or ADMIN: 204, 409 if tickets were sold |
+
+The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`) and `ticketTypes`.
+
+### Role matrix (catalog)
+
+| Action | Anonymous | USER | ORGANIZER | ADMIN |
+|---|---|---|---|---|
+| Read categories, venues, published events | yes | yes | yes | yes |
+| Create/edit/delete categories | no | no | no | yes |
+| Create/edit venues | no | no | yes | yes |
+| Delete venues | no | no | no | yes |
+| Create events, list own (`/mine`) | no | no | yes | yes |
+| See DRAFT/CANCELLED, edit, publish, cancel, delete an event, manage its ticket types | no | no | own events only | any event |
 
 The user JSON has `profileImageUrl` (e.g. `/api/users/5/image`) or `null`; the file path on disk is never exposed.
