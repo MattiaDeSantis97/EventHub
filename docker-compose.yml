@@ -15,5 +15,32 @@ services:
       timeout: 5s
       retries: 10
 
+  # The backend in a container. Only started with the "full" profile:
+  #   docker compose --profile full up -d --build
+  # A plain "docker compose up -d" still starts only the database (for running the app from the IDE).
+  app:
+    profiles: ["full"]
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Inside the compose network the database host is the service name "db", not localhost.
+      DB_URL: jdbc:postgresql://db:5432/eventhub
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      GRAPHIQL_ENABLED: ${GRAPHIQL_ENABLED:-true}
+      GRAPHQL_INTROSPECTION: ${GRAPHQL_INTROSPECTION:-true}
+      UPLOAD_DIR: /app/uploads
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+
 volumes:
   pgdata:
+  uploads:
