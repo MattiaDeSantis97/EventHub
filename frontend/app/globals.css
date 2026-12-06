@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+/*
+ * Colour system. Every colour is a CSS variable, so light and dark mode only swap the values below.
+ * Neutral, slightly cool greys + one accent ("tungsten" orange, like stage lights).
+ */
+:root {
+  --bg: oklch(0.975 0.004 250);
+  --surface: oklch(0.995 0.002 250);
+  --sunken: oklch(0.945 0.006 250);
+  --ink: oklch(0.21 0.02 260);
+  --muted: oklch(0.46 0.02 260);
+  --line: oklch(0.885 0.008 260);
+  --accent: oklch(0.62 0.18 45);
+  --accent-ink: oklch(0.5 0.16 42); /* accent dark enough for text on light backgrounds */
+  --on-accent: oklch(0.18 0.02 45);
+  --ok: oklch(0.48 0.11 155);
+  --warn: oklch(0.52 0.12 75);
+  --danger: oklch(0.5 0.19 22);
+  --danger-bg: oklch(0.96 0.025 22);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.17 0.012 260);
+    --surface: oklch(0.21 0.014 260);
+    --sunken: oklch(0.15 0.012 260);
+    --ink: oklch(0.95 0.006 260);
+    --muted: oklch(0.73 0.015 260);
+    --line: oklch(0.31 0.016 260);
+    --accent: oklch(0.74 0.16 50);
+    --accent-ink: oklch(0.78 0.14 52);
+    --on-accent: oklch(0.18 0.02 45);
+    --ok: oklch(0.76 0.12 155);
+    --warn: oklch(0.8 0.12 80);
+    --danger: oklch(0.74 0.15 22);
+    --danger-bg: oklch(0.26 0.05 22);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display-face);
+  --font-mono: var(--font-code);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  caret-color: var(--accent);
+  accent-color: var(--accent);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+/* Numbers in tables and prices line up. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Ticket stub: a dashed "perforation" line with two half-circle notches cut into the sides.
+ * The notches are circles painted with the page background colour.
+ */
+.stub {
+  position: relative;
+  border-top: 1px dashed var(--line);
+}
+.stub::before,
+.stub::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.stub::before {
+  left: -10px;
+  clip-path: inset(0 0 0 50%);
+}
+.stub::after {
+  right: -10px;
+  clip-path: inset(0 50% 0 0);
+}
+
+/* Skeleton placeholder while loading. The shimmer only runs when the user allows motion. */
+.skeleton {
+  background: var(--sunken);
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    background: linear-gradient(90deg, var(--sunken) 30%, var(--line) 50%, var(--sunken) 70%);
+    background-size: 300% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+  .rise {
+    animation: rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
