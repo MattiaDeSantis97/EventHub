@@ -37,7 +37,7 @@ The app reads env vars; defaults in `application.yml` match the dev `.env`. For 
 
 ## Endpoints
 
-All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`, `/api/events/{id}/reviews`, `/api/events/trending`, `/api/stats/**`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
+All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the public catalog reads (`GET` on `/api/categories`, `/api/venues`, `/api/venues/{id}`, `/api/events`, `/api/events/{id}`, `/api/events/{id}/reviews`, `/api/events/{id}/weather`, `/api/events/trending`, `/api/stats/**`). Errors always use the same JSON shape (`timestamp`, `status`, `error`, `message`, `path`, `details`).
 
 | Method | Path | Description |
 |---|---|---|
@@ -57,11 +57,13 @@ All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the
 | DELETE | `/api/categories/{id}` | ADMIN: 204, 409 if events use it |
 | GET | `/api/venues` | Public: paginated, sorted by name |
 | GET | `/api/venues/{id}` | Public |
-| POST | `/api/venues` | ORGANIZER/ADMIN: `{name, address, city, country, latitude (-90..90), longitude (-180..180), capacity (>0)}` |
-| PUT | `/api/venues/{id}` | ORGANIZER/ADMIN: update |
+| POST | `/api/venues` | ORGANIZER/ADMIN: `{name, address, city, country, latitude (-90..90), longitude (-180..180), capacity (>0)}`. `latitude`/`longitude` both or none: if missing they are looked up from the address (Nominatim); if the lookup fails the venue is saved without coordinates |
+| PUT | `/api/venues/{id}` | ORGANIZER/ADMIN: update. Without coordinates in the body: geocoded again only if address/city/country changed, otherwise the old coordinates are kept |
+| POST | `/api/venues/{id}/geocode` | ORGANIZER/ADMIN: geocode the address again and store the coordinates. 422 if no place is found, 503 if Nominatim is down |
 | DELETE | `/api/venues/{id}` | ADMIN: 204, 409 if events use it |
-| GET | `/api/events` | Public: only `PUBLISHED`, paginated, default sort `startAt` asc (`?page=0&size=20&sort=startAt,asc`). Optional filters (combined with AND): `q` (title or description contains, case-insensitive), `city` (venue city), `categoryId`, `type` (`CONCERT`/`CONFERENCE`), `minPrice`, `maxPrice` (on `basePrice`), `from`, `to` (ISO instants on `startAt`), `organizerId`, `onlyAvailable=true` (at least one ticket type not sold out). `sort` only on `startAt`, `basePrice`, `title`, `createdAt` (`,asc`/`,desc`), anything else 400 |
-| GET | `/api/events/{id}` | Public if `PUBLISHED`; `DRAFT`/`CANCELLED` only for the owner or ADMIN, otherwise 404 |
+| GET | `/api/events` | Public: only `PUBLISHED`, paginated, default sort `startAt` asc (`?page=0&size=20&sort=startAt,asc`). Optional filters (combined with AND): `q` (title or description contains, case-insensitive), `city` (venue city), `categoryId`, `type` (`CONCERT`/`CONFERENCE`), `minPrice`, `maxPrice` (on `basePrice`), `from`, `to` (ISO instants on `startAt`), `organizerId`, `onlyAvailable=true` (at least one ticket type not sold out). `sort` only on `startAt`, `basePrice`, `title`, `createdAt` (`,asc`/`,desc`), anything else 400. Optional `currency` (e.g. `USD`): adds `convertedPrice` (see External APIs) |
+| GET | `/api/events/{id}` | Public if `PUBLISHED`; `DRAFT`/`CANCELLED` only for the owner or ADMIN, otherwise 404. Optional `currency` as in the list |
+| GET | `/api/events/{id}/weather` | Same visibility as the detail. Forecast for the event day at the venue (Open-Meteo): `{available, date, tempMax, tempMin, precipitationProbability, weatherDescription, outdoorRisk, source}` or `{available: false, reason}`. 503 if Open-Meteo is down |
 | GET | `/api/events/mine` | ORGANIZER/ADMIN: own events, all statuses, paginated |
 | POST | `/api/events` | ORGANIZER/ADMIN: create as `DRAFT`. Body: `type` (`CONCERT` or `CONFERENCE`), `title`, `description`, `startAt` (future), `endAt` (> startAt), `basePrice` (>= 0), `currency` (default `EUR`), `venueId`, `categoryId`; concert: `artist` (required), `genre`; conference: `speakers`, `agenda`. 404 if venue/category missing |
 | PUT | `/api/events/{id}` | Owner or ADMIN (else 403). Same body; `type` cannot change (400) |
@@ -90,7 +92,7 @@ All endpoints need `Authorization: Bearer <token>` except `/api/auth/**` and the
 | GET | `/api/admin/stats/top-organizers?limit=5` | ADMIN: organizers by `PAID` revenue. `limit` 1..50 |
 | GET | `/api/admin/stats/sales-by-month?year=YYYY` | ADMIN: 12 rows (`month` `YYYY-MM`, `ticketsSold`, `revenue`), months without sales included with 0. Months in UTC. `year` 2000..2100 |
 
-The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`), `ticketTypes`, `averageRating` (1 decimal, `null` without reviews) and `reviewCount`.
+The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`), `ticketTypes`, `averageRating` (1 decimal, `null` without reviews), `reviewCount` and `convertedPrice` (`null` unless `?currency=` is used; same field on each ticket type).
 
 ### Role matrix (catalog)
 
@@ -129,3 +131,29 @@ Revenue always means the sum of `tickets.price` of `PAID` orders (cancelled orde
 | Indexes | used by the queries above | `backend/src/main/resources/db/migration/V4__indexes.sql` |
 
 The user JSON has `profileImageUrl` (e.g. `/api/users/5/image`) or `null`; the file path on disk is never exposed.
+
+## External APIs
+
+Three free public APIs, no API keys. Code in `backend/src/main/java/it/eventhub/external/` (one client class per API, Spring `RestClient`). Every call has a connect timeout of 2s and a read timeout of 4s (`ExternalApiConfig`).
+
+| API | Used for | Endpoints | When it fails |
+|---|---|---|---|
+| [Nominatim](https://nominatim.org/release-docs/latest/api/Search/) (OpenStreetMap) | Address -> `latitude`/`longitude` of a venue | `POST /api/venues`, `PUT /api/venues/{id}` (automatic, only when the body has no coordinates), `POST /api/venues/{id}/geocode` (on demand) | Create/update: venue saved without coordinates (warning in the log). `/geocode`: 503 (422 if the address is not found) |
+| [Open-Meteo](https://open-meteo.com/en/docs) | Weather forecast for the event day at the venue; `outdoorRisk: true` when the rain probability is >= 60% | `GET /api/events/{id}/weather` | 503. Not an error: venue without coordinates or date outside the forecast window (today + 15 days) -> 200 `{available: false, reason}` |
+| [Frankfurter](https://frankfurter.dev/) (ECB rates) | Price conversion: `?currency=USD` adds `convertedPrice {amount, currency, rate, rateDate}` to the event and to each ticket type | `GET /api/events`, `GET /api/events/{id}` | Events returned anyway, `convertedPrice: null` (warning in the log). Same currency as the event: no call (rate 1). Bad format (`usd`, `DOLLAR`) or currency unknown to Frankfurter: 400 |
+
+Caches (in memory, per app instance): forecasts 30 minutes per (latitude, longitude, date), exchange rates 1 hour per currency pair. Errors are never cached.
+
+Rate limit: Nominatim allows max 1 request per second and asks for an identifying `User-Agent`. The app calls it only when a venue is written, waits so that two calls are at least 1s apart (`app.external.nominatim.min-interval`) and sends `app.external.user-agent` (default `EventHubUniversityProject/1.0`, no personal data).
+
+| Property (`application.yml`) | Env var | Default |
+|---|---|---|
+| `app.external.user-agent` | `EXTERNAL_USER_AGENT` | `EventHubUniversityProject/1.0` |
+| `app.external.connect-timeout` / `read-timeout` | - | `2s` / `4s` |
+| `app.external.nominatim.base-url` | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` |
+| `app.external.nominatim.min-interval` | - | `1s` |
+| `app.external.open-meteo.base-url` | `OPEN_METEO_URL` | `https://api.open-meteo.com` |
+| `app.external.open-meteo.forecast-days` | - | `16` |
+| `app.external.frankfurter.base-url` | `FRANKFURTER_URL` | `https://api.frankfurter.dev` |
+
+Tests never use the network: `backend/src/test/resources/config/application.yml` points the three URLs to a closed local port, and `ExternalApisFlowTest` starts a small fake HTTP server (JDK `HttpServer`) on localhost.
