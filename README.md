@@ -27,6 +27,8 @@ The app reads env vars; defaults in `application.yml` match the dev `.env`. For 
 | `ADMIN_EMAIL` | Bootstrap admin email (created at startup if absent; skip if empty) | empty |
 | `ADMIN_PASSWORD` | Bootstrap admin password | empty |
 | `UPLOAD_DIR` | Upload directory (profile images go in `profile-images/` inside it; relative paths are resolved from the folder where the app starts, e.g. `backend/`). Not versioned (`uploads/` is in `.gitignore`) | `./uploads` |
+| `GRAPHIQL_ENABLED` | GraphiQL page at `/graphiql` (set `false` in production) | `true` |
+| `GRAPHQL_INTROSPECTION` | GraphQL schema introspection, needed by GraphiQL (set `false` in production) | `true` |
 
 ## Features
 
@@ -157,3 +159,86 @@ Rate limit: Nominatim allows max 1 request per second and asks for an identifyin
 | `app.external.frankfurter.base-url` | `FRANKFURTER_URL` | `https://api.frankfurter.dev` |
 
 Tests never use the network: `backend/src/test/resources/config/application.yml` points the three URLs to a closed local port, and `ExternalApisFlowTest` starts a small fake HTTP server (JDK `HttpServer`) on localhost.
+
+## GraphQL
+
+Optional extra, next to the REST API (which stays the main one). Code in `backend/src/main/java/it/eventhub/graphql/`, schema in `backend/src/main/resources/graphql/schema.graphqls`. The resolvers only call the existing services (`EventService`, `ReviewService`, `OrderService`, `StatsService`): same search, same rules, same queries as REST.
+
+- Endpoint: `POST /graphql` with body `{"query": "...", "variables": {...}}`. GraphQL always answers HTTP 200; failures are in `errors[]`.
+- GraphiQL (browser playground): `http://localhost:8080/graphiql`. To call protected fields open the **Headers** tab and paste `{"Authorization": "Bearer <token from /api/auth/login>"}`.
+
+### Schema overview
+
+| Operation | Access | Notes |
+|---|---|---|
+| `events(filter, page, size, sortBy, direction): EventPage!` | public | PUBLISHED only; filter `q`, `city`, `categoryId`, `type`, `minPrice`, `maxPrice`, `onlyAvailable`; `sortBy` `START_AT`/`BASE_PRICE`/`TITLE`; `size` capped at 50 |
+| `event(id): Event` | public | DRAFT/CANCELLED only for owner or ADMIN, otherwise `null` + `NOT_FOUND` error |
+| `categoryStats: [CategoryStat!]!` | public | same numbers as `GET /api/stats/categories` |
+| `myOrders(page, size): OrderPage!` | logged in | only the caller's orders |
+| `organizerStats: OrganizerStats` | ORGANIZER, ADMIN | the caller's sales |
+| `createReview(eventId, rating, comment): Review!` (mutation) | logged in | same rules as `POST /api/events/{id}/reviews` |
+
+`Event` is an interface implemented by `Concert` (`artist`, `genre`) and `Conference` (`speakers`, `agenda`), like the JOINED inheritance in the DB; read the specific fields with inline fragments (`... on Concert { artist }`). `ticketTypes`, `reviews`, `averageRating`, `reviewCount` are loaded only when asked, with one query for all the events of the response (`@BatchMapping`, no N+1). Reviewers are shown as "Mario R."; users only expose `id`, `firstName`, `lastName` (no email, no password hash).
+
+Security: `/graphql` and `/graphiql` are open at HTTP level, the JWT filter still reads the token, and each protected field has `@PreAuthorize`. Errors have `extensions.classification`: `UNAUTHORIZED` (no/invalid token), `FORBIDDEN` (wrong role or rule), `NOT_FOUND`, `BAD_REQUEST` (validation), `CONFLICT`, `INTERNAL_ERROR` (generic message, details only in the server log).
+
+Protections: max query depth 15 (`GraphQlConfig.MAX_DEPTH`; GraphiQL's own schema query needs about 13), page size max 50.
+
+Production: turn off GraphiQL and introspection (the schema description) with `GRAPHIQL_ENABLED=false` and `GRAPHQL_INTROSPECTION=false`.
+
+### Examples
+
+Search with filter, paging and sort (public):
+
+```graphql
+{
+  events(filter: {city: "Verona", maxPrice: 50}, page: 0, size: 5, sortBy: BASE_PRICE, direction: ASC) {
+    totalElements totalPages
+    content {
+      __typename id title startAt basePrice
+      venue { name city }
+      ... on Concert { artist genre }
+      ... on Conference { speakers }
+    }
+  }
+}
+```
+
+One event with nested data (public):
+
+```graphql
+{
+  event(id: 1) {
+    title type averageRating reviewCount
+    organizer { firstName lastName }
+    ticketTypes { name price quantityTotal quantitySold }
+    reviews { rating comment reviewer createdAt }
+  }
+}
+```
+
+My orders (header `Authorization: Bearer <token>`):
+
+```graphql
+{
+  myOrders(page: 0, size: 10) {
+    totalElements
+    content { id status total currency createdAt tickets { code eventTitle ticketTypeName } }
+  }
+}
+```
+
+Write a review (header `Authorization: Bearer <token>`):
+
+```graphql
+mutation {
+  createReview(eventId: 1, rating: 5, comment: "Great show") { id rating comment reviewer }
+}
+```
+
+Same call with curl:
+
+```bash
+curl -s localhost:8080/graphql -H 'Content-Type: application/json' \
+  -d '{"query":"{ categoryStats { name publishedEvents averageBasePrice } }"}'
+```
