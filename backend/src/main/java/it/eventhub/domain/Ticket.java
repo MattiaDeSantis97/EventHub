@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "tickets")
 @Getter @Setter @NoArgsConstructor
@@ -26,4 +28,8 @@ public class Ticket {
 
     @Column(name = "holder_name", nullable = false, length = 200)
     private String holderName;
+
+    /** Price paid, copied from the ticket type when the order is created (see V3__ticket_price.sql). */
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal price;
 }
