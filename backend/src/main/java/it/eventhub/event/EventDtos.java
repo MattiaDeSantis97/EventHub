@@ -4,6 +4,7 @@ import it.eventhub.category.CategoryDtos.CategoryDto;
 import it.eventhub.domain.Concert;
 import it.eventhub.domain.Conference;
 import it.eventhub.domain.Event;
+import it.eventhub.domain.ReviewRepository.RatingStats;
 import it.eventhub.domain.TicketType;
 import it.eventhub.domain.User;
 import it.eventhub.venue.VenueDtos.VenueDto;
@@ -77,14 +78,22 @@ public final class EventDtos {
         }
     }
 
-    /** Type-specific fields are null when they do not belong to the event's type. */
+    /**
+     * Type-specific fields are null when they do not belong to the event's type.
+     * averageRating is null when there are no reviews (rounded to 1 decimal otherwise).
+     */
     public record EventDto(Long id, EventType type, String title, String description, Instant startAt, Instant endAt,
                            Event.Status status, BigDecimal basePrice, String currency,
                            VenueDto venue, CategoryDto category, OrganizerDto organizer,
                            String artist, String genre, String speakers, String agenda,
-                           List<TicketTypeDto> ticketTypes) {
+                           List<TicketTypeDto> ticketTypes, Double averageRating, long reviewCount) {
 
+        /** No review data (new event). */
         public static EventDto from(Event e) {
+            return from(e, null);
+        }
+
+        public static EventDto from(Event e, RatingStats stats) {
             Concert concert = e instanceof Concert c ? c : null;
             Conference conference = e instanceof Conference c ? c : null;
             User o = e.getOrganizer();
@@ -96,7 +105,9 @@ public final class EventDtos {
                     concert != null ? concert.getGenre() : null,
                     conference != null ? conference.getSpeakers() : null,
                     conference != null ? conference.getAgenda() : null,
-                    e.getTicketTypes().stream().map(TicketTypeDto::from).toList());
+                    e.getTicketTypes().stream().map(TicketTypeDto::from).toList(),
+                    stats != null ? Math.round(stats.getAverage() * 10) / 10.0 : null,
+                    stats != null ? stats.getCount() : 0);
         }
     }
 

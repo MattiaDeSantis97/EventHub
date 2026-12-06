@@ -37,7 +37,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/events/mine").authenticated()
                         // Public catalog. DRAFT/CANCELLED events are hidden in EventService, not here.
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/venues", "/api/venues/*",
-                                "/api/events", "/api/events/*").permitAll()
+                                "/api/events", "/api/events/*", "/api/events/*/reviews").permitAll()
+                        // Everything else needs a token: orders, tickets, writing reviews, and the organizer
+                        // endpoints /api/events/*/orders and /sales (role and ownership checked in the code).
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) ->

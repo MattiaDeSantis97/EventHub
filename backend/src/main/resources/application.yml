@@ -9,6 +9,10 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      # Lazy relations (e.g. the tickets of each order in a page) are loaded up to 50 at a time
+      # with "WHERE id IN (...)", instead of one query per row (N+1 problem).
+      hibernate.default_batch_fetch_size: 50
   flyway:
     enabled: true
   servlet:

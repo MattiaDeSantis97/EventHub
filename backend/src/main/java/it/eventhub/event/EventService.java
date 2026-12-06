@@ -6,6 +6,8 @@ import it.eventhub.domain.Concert;
 import it.eventhub.domain.Conference;
 import it.eventhub.domain.Event;
 import it.eventhub.domain.EventRepository;
+import it.eventhub.domain.ReviewRepository;
+import it.eventhub.domain.ReviewRepository.RatingStats;
 import it.eventhub.domain.TicketType;
 import it.eventhub.domain.TicketTypeRepository;
 import it.eventhub.event.EventDtos.EventDto;
@@ -25,12 +27,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
 @Service
 @RequiredArgsConstructor
 public class EventService {
 
     private final EventRepository events;
     private final TicketTypeRepository ticketTypes;
+    private final ReviewRepository reviews;
     private final UserService userService;
     private final VenueService venueService;
     private final CategoryService categoryService;
@@ -39,12 +47,12 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public Page<EventDto> listPublished(Pageable pageable) {
-        return events.findByStatus(Event.Status.PUBLISHED, pageable).map(EventDto::from);
+        return withRatings(events.findByStatus(Event.Status.PUBLISHED, pageable));
     }
 
     @Transactional(readOnly = true)
     public Page<EventDto> listMine(String email, Pageable pageable) {
-        return events.findByOrganizerEmail(email, pageable).map(EventDto::from);
+        return withRatings(events.findByOrganizerEmail(email, pageable));
     }
 
     /** PUBLISHED: everyone. DRAFT/CANCELLED: only owner or ADMIN, others get 404 (they must not know it exists). */
@@ -54,7 +62,7 @@ public class EventService {
         if (e.getStatus() != Event.Status.PUBLISHED && !isOwnerOrAdmin(e, auth)) {
             throw notFound();
         }
-        return EventDto.from(e);
+        return withRatings(e);
     }
 
     // ---------- write ----------
@@ -77,7 +85,7 @@ public class EventService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Event type cannot be changed");
         }
         copy(req, e);
-        return EventDto.from(e);
+        return withRatings(e);
     }
 
     @Transactional
@@ -152,11 +160,27 @@ public class EventService {
         if (auth == null) { // anonymous request on a public endpoint
             return false;
         }
-        boolean admin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        return admin || e.getOrganizer().getEmail().equals(auth.getName());
+        return isAdmin(auth) || e.getOrganizer().getEmail().equals(auth.getName());
+    }
+
+    /** Also used by orders and reviews for their "owner or ADMIN" checks. */
+    public static boolean isAdmin(Authentication auth) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 
     // ---------- helpers ----------
+
+    /** Ratings of a whole page with ONE grouped query (not one query per event). */
+    private Page<EventDto> withRatings(Page<Event> page) {
+        List<Long> ids = page.getContent().stream().map(Event::getId).toList();
+        Map<Long, RatingStats> stats = ids.isEmpty() ? Map.of() : reviews.ratingStats(ids).stream()
+                .collect(Collectors.toMap(RatingStats::getEventId, Function.identity()));
+        return page.map(e -> EventDto.from(e, stats.get(e.getId())));
+    }
+
+    private EventDto withRatings(Event e) {
+        return EventDto.from(e, reviews.ratingStats(List.of(e.getId())).stream().findFirst().orElse(null));
+    }
 
     /** State machine: the only allowed moves are DRAFT -> PUBLISHED and PUBLISHED -> CANCELLED. */
     private EventDto changeStatus(Long id, Authentication auth, Event.Status from, Event.Status to) {
@@ -167,7 +191,7 @@ public class EventService {
                     "Event is " + e.getStatus() + ": only a " + from + " event can become " + to);
         }
         e.setStatus(to);
-        return EventDto.from(e);
+        return withRatings(e);
     }
 
     /** Same rule as UNIQUE (event_id, name) in the DB, checked first to give a clear 409. */
