@@ -36,8 +36,13 @@ public class SecurityConfig {
                         // Rules are checked in order: "mine" must stay private, so it comes before "/api/events/*".
                         .requestMatchers(HttpMethod.GET, "/api/events/mine").authenticated()
                         // Public catalog. DRAFT/CANCELLED events are hidden in EventService, not here.
+                        // "/api/events/*" also covers /api/events/trending (public statistic).
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/venues", "/api/venues/*",
-                                "/api/events", "/api/events/*", "/api/events/*/reviews").permitAll()
+                                "/api/events", "/api/events/*", "/api/events/*/reviews", "/api/stats/**").permitAll()
+                        // Statistics by role. /api/events/*/stats needs a token (default rule below) and the
+                        // owner-or-ADMIN check in StatsService.
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/organizer/**").hasAnyRole("ORGANIZER", "ADMIN")
                         // Everything else needs a token: orders, tickets, writing reviews, and the organizer
                         // endpoints /api/events/*/orders and /sales (role and ownership checked in the code).
                         .anyRequest().authenticated())
