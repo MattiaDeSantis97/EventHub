@@ -1,0 +1,14 @@
+# Test-only overrides. Spring Boot loads classpath:/config/application.yml after classpath:/application.yml,
+# so these values win. Tests must never call the real internet: the external APIs point to a closed local
+# port (connection refused at once, so auto-geocoding of venues just degrades). ExternalApisFlowTest starts a
+# fake server and points the URLs to it with @DynamicPropertySource.
+app:
+  external:
+    read-timeout: 1s
+    nominatim:
+      base-url: http://127.0.0.1:1
+      min-interval: 0s
+    open-meteo:
+      base-url: http://127.0.0.1:1
+    frankfurter:
+      base-url: http://127.0.0.1:1
