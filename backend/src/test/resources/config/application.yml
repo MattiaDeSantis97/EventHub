@@ -9,6 +9,8 @@ spring:
       hibernate.generate_statistics: true
 
 app:
+  jwt:
+    secret: test-only-secret-not-used-outside-the-test-suite-0123456789
   external:
     read-timeout: 1s
     nominatim:
