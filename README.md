@@ -30,7 +30,7 @@ There is no frontend: everything is tested with the automated test suite and the
 | Validation and error handling | Bean Validation on every request DTO, `common/GlobalExceptionHandler.java` maps exceptions to `ApiError` |
 | Third-party API | Three: Nominatim (geocoding), Open-Meteo (weather), Frankfurter (exchange rates) |
 | GitHub repository and README | This file |
-| Postman collection | `postman/EventHub.postman_collection.json`, 164 requests with test scripts |
+| Postman collection | `postman/EventHub.postman_collection.json`, 166 requests with test scripts |
 | Extras | GraphQL API, a third external API, aggregate queries with dedicated indexes (`V4__indexes.sql`), pessimistic locking on ticket purchase, Docker image + Compose, Testcontainers for the tests |
 
 ## Quick start
@@ -305,7 +305,7 @@ Registration gives `USER`. An admin promotes users with `PUT /api/admin/users/{i
 
 ## API overview
 
-Base URL `http://localhost:8080`. Lists are paginated (`?page=0&size=20&sort=field,asc`) and return a Spring `Page` JSON. "Owner" below means the organizer of the event.
+Base URL `http://localhost:8080`. Lists are paginated (`?page=0&size=20&sort=field,asc`) and return a Spring `Page` JSON. Default size is 20, max 50: a bigger `size` is clamped to 50 (`spring.data.web.pageable.max-page-size`). "Owner" below means the organizer of the event.
 
 ### Auth and users
 
@@ -348,9 +348,9 @@ Base URL `http://localhost:8080`. Lists are paginated (`?page=0&size=20&sort=fie
 | POST | `/api/events/{id}/publish` | owner, ADMIN | `DRAFT` to `PUBLISHED`, else 409 |
 | POST | `/api/events/{id}/cancel` | owner, ADMIN | `PUBLISHED` to `CANCELLED`, else 409 |
 | DELETE | `/api/events/{id}` | owner, ADMIN | 204, only `DRAFT` |
-| POST | `/api/events/{eventId}/ticket-types` | owner, ADMIN | `{name, price, quantityTotal}`, 409 if the name exists in the event |
-| PUT | `/api/ticket-types/{id}` | owner, ADMIN | 409 if `quantityTotal` < `quantitySold` |
-| DELETE | `/api/ticket-types/{id}` | owner, ADMIN | 204, 409 if tickets were sold |
+| POST | `/api/events/{eventId}/ticket-types` | owner, ADMIN | `{name, price, quantityTotal}`, 409 if the name exists in the event or the event is CANCELLED |
+| PUT | `/api/ticket-types/{id}` | owner, ADMIN | 409 if `quantityTotal` < `quantitySold` or the event is CANCELLED |
+| DELETE | `/api/ticket-types/{id}` | owner, ADMIN | 204 (also on a CANCELLED event), 409 if tickets were sold |
 
 The event JSON has `type`, the common fields, `venue`, `category`, `organizer` (`id`, `firstName`, `lastName`), `artist`/`genre` or `speakers`/`agenda` (the other pair is `null`), `ticketTypes`, `averageRating`, `reviewCount` and `convertedPrice`.
 
@@ -503,13 +503,13 @@ cd backend
 ./mvnw verify
 ```
 
-The suite has 89 tests. They run against a real PostgreSQL 16, not an in-memory database: the `jdbc:tc:` URL in `backend/src/test/resources/config/application.yml` makes Testcontainers start one throwaway `postgres:16` container for the whole run, Flyway builds the schema from `V1`, and the container is removed at the end. Docker must be running. The dev database is never touched.
+The suite has 91 tests. They run against a real PostgreSQL 16, not an in-memory database: the `jdbc:tc:` URL in `backend/src/test/resources/config/application.yml` makes Testcontainers start one throwaway `postgres:16` container for the whole run, Flyway builds the schema from `V1`, and the container is removed at the end. Docker must be running. The dev database is never touched.
 
 What the tests cover (`backend/src/test/java/it/eventhub/`):
 
 - `MigrationsTest`: every migration applies on a clean database.
 - `auth/`: registration, login, roles, profile update, password change, image upload (type check by content, size limit).
-- `event/`: CRUD, publish/cancel rules, ownership, every search filter and the sort whitelist.
+- `event/`: CRUD, publish/cancel rules, no ticket type changes on a cancelled event, ownership, every search filter, the sort whitelist and the REST page size cap.
 - `order/`: purchase, cancel window, sold out; `OrderConcurrencyTest` fires parallel purchases at the last tickets and checks nothing is oversold.
 - `review/`, `stats/`: review rules and the numbers returned by every statistics query.
 - `external/ExternalApisFlowTest`: the three clients against a fake HTTP server (JDK `HttpServer`), including failures and caching.
@@ -520,7 +520,7 @@ The tests never use the network: the three external URLs point to a closed local
 
 ## Postman
 
-`postman/EventHub.postman_collection.json` holds 164 requests covering every endpoint (REST, GraphQL, external APIs), each with test scripts. Import it together with `postman/EventHub.postman_environment.json`, set `adminEmail` / `adminPassword` to your `ADMIN_EMAIL` / `ADMIN_PASSWORD`, and run the folders in order (`00 Setup` first).
+`postman/EventHub.postman_collection.json` holds 166 requests covering every endpoint (REST, GraphQL, external APIs), each with test scripts. Import it together with `postman/EventHub.postman_environment.json`, set `adminEmail` / `adminPassword` to your `ADMIN_EMAIL` / `ADMIN_PASSWORD`, and run the folders in order (`00 Setup` first).
 
 From the command line, with the app running:
 
@@ -540,6 +540,7 @@ Run order, variables and the review happy path (which needs an event in the past
 - `JWT_SECRET` has no default and must be at least 32 bytes; the app does not start otherwise. `.env` is in `.gitignore`.
 - Profile images: the type comes from the file's magic bytes, not from the client's `Content-Type`; only JPEG, PNG and WEBP up to 2 MB; the file name is generated by the server (`<userId>-<UUID>.<ext>`) and the disk path is never returned.
 - Sorting accepts only whitelisted fields, so a client cannot sort by arbitrary columns.
+- REST page size is capped at 50 (`?size=100000` returns 50 items per page), so one request cannot load a whole table.
 - Resources the caller may not see (other users' orders, draft events of other organizers) answer 404, so their existence is not revealed.
 - GraphQL is open at HTTP level but each protected field has `@PreAuthorize`; query depth is capped and page size is capped at 50. Turn off GraphiQL and introspection in production.
 - Ticket purchase locks the ticket type rows (`SELECT ... FOR UPDATE`), and the database `CHECK (quantity_sold <= quantity_total)` is a second guard against overselling.
