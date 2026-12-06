@@ -2,6 +2,12 @@
 # so these values win. Tests must never call the real internet: the external APIs point to a closed local
 # port (connection refused at once, so auto-geocoding of venues just degrades). ExternalApisFlowTest starts a
 # fake server and points the URLs to it with @DynamicPropertySource.
+# Hibernate counts the SQL statements: GraphQlFlowTest uses it to prove there is no N+1.
+spring:
+  jpa:
+    properties:
+      hibernate.generate_statistics: true
+
 app:
   external:
     read-timeout: 1s
