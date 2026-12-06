@@ -182,6 +182,7 @@ public class EventService {
     public TicketTypeDto createTicketType(Long eventId, TicketTypeRequest req, Authentication auth) {
         Event e = getById(eventId);
         requireOwnerOrAdmin(e, auth);
+        requireNotCancelled(e, "Cannot add ticket types to a cancelled event");
         requireUniqueName(e, req.name(), null);
         TicketType t = new TicketType();
         t.setEvent(e);
@@ -194,6 +195,7 @@ public class EventService {
     public TicketTypeDto updateTicketType(Long id, TicketTypeRequest req, Authentication auth) {
         TicketType t = getTicketType(id);
         requireOwnerOrAdmin(t.getEvent(), auth);
+        requireNotCancelled(t.getEvent(), "Cannot change ticket types of a cancelled event");
         if (req.quantityTotal() < t.getQuantitySold()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "quantityTotal cannot be lower than the " + t.getQuantitySold() + " tickets already sold");
@@ -201,6 +203,13 @@ public class EventService {
         requireUniqueName(t.getEvent(), req.name(), t);
         copy(req, t);
         return TicketTypeDto.from(t);
+    }
+
+    /** A cancelled event sells nothing: no new ticket types, no price or quantity changes. Delete stays allowed. */
+    private static void requireNotCancelled(Event e, String message) {
+        if (e.getStatus() == Event.Status.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
+        }
     }
 
     @Transactional

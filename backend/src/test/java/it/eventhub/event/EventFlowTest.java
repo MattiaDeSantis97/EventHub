@@ -264,6 +264,33 @@ class EventFlowTest {
     }
 
     @Test
+    void ticketTypesOfACancelledEventCannotBeAddedOrChanged() throws Exception {
+        long eventId = createEvent(orgA);
+        String url = "/api/events/" + eventId + "/ticket-types";
+        call(post("/api/events/" + eventId + "/publish"), orgA, null).andExpect(status().isOk());
+        // PUBLISHED: still fine
+        long ttId = id(call(post(url), orgA, Map.of("name", "VIP", "price", 100, "quantityTotal", 10))
+                .andExpect(status().isCreated()));
+        call(put("/api/ticket-types/" + ttId), orgA, Map.of("name", "VIP", "price", 90, "quantityTotal", 12))
+                .andExpect(status().isOk());
+
+        call(post("/api/events/" + eventId + "/cancel"), orgA, null).andExpect(status().isOk());
+        call(post(url), orgA, Map.of("name", "Late", "price", 10, "quantityTotal", 5))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Cannot add ticket types to a cancelled event"));
+        call(put("/api/ticket-types/" + ttId), admin, Map.of("name", "VIP", "price", 1, "quantityTotal", 12))
+                .andExpect(status().isConflict());
+        call(delete("/api/ticket-types/" + ttId), orgA, null).andExpect(status().isNoContent()); // delete stays allowed
+    }
+
+    @Test
+    void restPageSizeIsCappedAt50AndDefaultIs20() throws Exception {
+        call(get("/api/events?size=1000"), null, null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.size").value(50));
+        call(get("/api/events"), null, null).andExpect(jsonPath("$.page.size").value(20));
+    }
+
+    @Test
     void categoryAndVenueRules() throws Exception {
         call(get("/api/categories"), null, null).andExpect(status().isOk());
         call(get("/api/venues/" + venueId), null, null).andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Arena"));
